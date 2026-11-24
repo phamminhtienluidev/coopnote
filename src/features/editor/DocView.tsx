@@ -1,0 +1,197 @@
+import { useEffect, useState } from "react";
+import { Calendar, Code2, Eye, Loader2, User } from "lucide-react";
+import type { EditorChange, NoteDoc, PropValue } from "@/lib/types";
+import { Editor } from "./Editor";
+
+export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
+
+function formatValue(value: PropValue): string {
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+function PropChip({ name, value }: { name: string; value: PropValue }) {
+  if (name === "status") {
+    return (
+      <span className="chip">
+        <span className="chip-dot" data-status={formatValue(value)} aria-hidden="true" />
+        <b>{formatValue(value)}</b>
+      </span>
+    );
+  }
+  if (name === "due") {
+    return (
+      <span className="chip">
+        <Calendar size={11} aria-hidden="true" />
+        {formatValue(value)}
+      </span>
+    );
+  }
+  if (name === "assignee") {
+    return (
+      <span className="chip">
+        <User size={11} aria-hidden="true" />
+        {formatValue(value)}
+      </span>
+    );
+  }
+  return (
+    <span className="chip">
+      <span style={{ opacity: 0.7 }}>{name}</span>
+      <b>{formatValue(value)}</b>
+    </span>
+  );
+}
+
+function SaveBadge({ state }: { state: SaveState }) {
+  const text =
+    state === "saving"
+      ? "Đang lưu…"
+      : state === "saved"
+        ? "Đã lưu"
+        : state === "dirty"
+          ? "Chưa lưu"
+          : state === "error"
+            ? "Lỗi khi lưu"
+            : "";
+  if (!text) return null;
+
+  return (
+    <span
+      className="flex items-center gap-1 font-mono text-[10.5px]"
+      style={{ color: state === "error" ? "var(--destructive)" : "var(--muted-fg)" }}
+      role="status"
+      aria-live="polite"
+    >
+      {state === "saving" ? <Loader2 size={10} className="animate-spin" aria-hidden="true" /> : null}
+      {text}
+    </span>
+  );
+}
+
+interface Props {
+  doc: NoteDoc | null;
+  loading: boolean;
+  saveState: SaveState;
+  saveError: string | null;
+  onChange: (change: EditorChange) => void;
+}
+
+export function DocView({ doc, loading, saveState, saveError, onChange }: Props) {
+  // File ngoài dialect → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
+  const [mode, setMode] = useState<"edit" | "source">("edit");
+
+  useEffect(() => {
+    if (!doc) return;
+    setMode(doc.lossless ? "edit" : "source");
+  }, [doc?.id, doc?.lossless]);
+
+  if (loading) {
+    return (
+      <div className="doc" aria-busy="true">
+        <div className="h-7 w-64 rounded" style={{ background: "var(--muted)" }} />
+        <div className="mt-6 space-y-3">
+          {[92, 78, 86, 60].map((w) => (
+            <div key={w} className="h-3.5 rounded" style={{ width: `${w}%`, background: "var(--muted)" }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!doc) {
+    return (
+      <div className="doc" style={{ color: "var(--muted-fg)" }}>
+        <h1 style={{ fontSize: 20 }}>Chưa chọn ghi chú</h1>
+        <p>Chọn một file ở cột trái, hoặc nhấn Ctrl K để mở nhanh.</p>
+      </div>
+    );
+  }
+
+  const entries = Object.entries(doc.props);
+
+  return (
+    <article className="doc">
+      <header className="mb-6">
+        <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px]" style={{ color: "var(--muted-fg)" }}>
+          <span className="truncate">{doc.path}</span>
+          <span aria-hidden="true">·</span>
+          <SaveBadge state={saveState} />
+        </div>
+
+        <div className="flex items-start justify-between gap-4">
+          <h1>{doc.title}</h1>
+          <div
+            className="mt-1 flex shrink-0 items-center rounded-[6px] border p-0.5"
+            style={{ borderColor: "var(--border)", background: "var(--card)" }}
+            role="group"
+            aria-label="Chế độ hiển thị"
+          >
+            <button
+              type="button"
+              className="btn"
+              style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
+              aria-pressed={mode === "edit"}
+              onClick={() => setMode("edit")}
+              disabled={!doc.lossless}
+              title={doc.lossless ? "Chế độ soạn thảo" : "File ngoài dialect — chỉ xem/sửa nguồn"}
+            >
+              <Eye size={12} aria-hidden="true" />
+              Soạn
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
+              aria-pressed={mode === "source"}
+              onClick={() => setMode("source")}
+              title="Nguồn Markdown"
+            >
+              <Code2 size={12} aria-hidden="true" />
+              Nguồn
+            </button>
+          </div>
+        </div>
+
+        {entries.length > 0 ? (
+          <div className="props mt-4">
+            {entries.map(([name, value]) => (
+              <PropChip key={name} name={name} value={value} />
+            ))}
+          </div>
+        ) : null}
+
+        {!doc.lossless ? (
+          <div className="callout" data-tone="warn">
+            <span>
+              File có cú pháp ngoài dialect (HTML thô, footnote lạ…). App đang mở ở chế độ{" "}
+              <b>Nguồn</b> để không làm hỏng nội dung.
+            </span>
+          </div>
+        ) : null}
+
+        {saveError ? (
+          <div className="callout" data-tone="danger" role="alert">
+            <span>{saveError}</span>
+          </div>
+        ) : null}
+      </header>
+
+      {mode === "edit" ? (
+        <Editor
+          noteId={doc.id}
+          reloadKey={doc.updatedAt}
+          body={doc.body}
+          onChange={(html) => onChange({ kind: "html", value: html })}
+        />
+      ) : (
+        <textarea
+          className="source-editor"
+          aria-label="Markdown nguồn"
+          spellCheck={false}
+          value={doc.body}
+          onChange={(e) => onChange({ kind: "md", value: e.target.value })}
+        />
+      )}
+    </article>
+  );
+}

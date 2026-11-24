@@ -1,0 +1,31 @@
+# Rust
+/src-tauri/target/
+**/*.rs.bk
+
+# Node
+node_modules/
+/dist/
+.env
+.env.local
+.npm-install.log
+
+# Tauri
+/src-tauri/gen/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Test/scratch
+/tmp/
+*.sqlite
+*.sqlite-journal
+
+# Fixtures sinh tự động
+/fixtures/vault-10k/
+
+# Log build local
+.cargo-test.log
+.app-stderr.log
+.vite-dev.log
+

@@ -1,0 +1,11 @@
+//! Lõi nghiệp vụ của coopnote — **không** phụ thuộc Tauri, không GUI, không network.
+//!
+//! Nhờ vậy unit test chạy được ở mọi nơi (kể cả CI không có WebView2), và UI có thể
+//! thay (React → native) mà lõi không đổi.
+
+pub mod auth;
+pub mod error;
+pub mod markdown;
+pub mod vault;
+
+pub use error::{AppError, Result};

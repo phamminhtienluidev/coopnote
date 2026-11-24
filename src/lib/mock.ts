@@ -1,0 +1,189 @@
+import type { NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode } from "./types";
+
+/**
+ * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
+ * (không có Tauri). Khi có IPC thật, file này không tham gia render nữa.
+ */
+
+const now = Date.UTC(2026, 10, 24, 9, 30);
+
+const tree: TreeNode[] = [
+  {
+    id: "f-notes",
+    name: "notes",
+    kind: "folder",
+    path: "notes",
+    children: [
+      { id: "n-readme", name: "Bắt đầu", kind: "note", path: "notes/bat-dau.md" },
+      { id: "n-arch", name: "Kiến trúc", kind: "note", path: "notes/kien-truc.md" },
+      { id: "n-sync", name: "Đồng bộ Git", kind: "note", path: "notes/dong-bo-git.md" },
+    ],
+  },
+  {
+    id: "f-proj",
+    name: "projects",
+    kind: "folder",
+    path: "projects",
+    children: [
+      { id: "n-api", name: "Thiết kế API thanh toán", kind: "note", path: "projects/api-thanh-toan.md" },
+      { id: "n-ui", name: "Design system", kind: "note", path: "projects/design-system.md" },
+    ],
+  },
+  {
+    id: "f-tpl",
+    name: "templates",
+    kind: "folder",
+    path: "templates",
+    children: [{ id: "n-tpl", name: "Daily note", kind: "note", path: "templates/daily.md" }],
+  },
+];
+
+const rawDocs: Record<string, Omit<NoteDoc, "frontmatter" | "lossless">> = {
+  "n-api": {
+    id: "01JC8Q7K3M9X2P",
+    path: "projects/api-thanh-toan.md",
+    title: "Thiết kế API thanh toán",
+    props: {
+      status: "doing",
+      assignee: ["pham"],
+      due: "2026-11-30",
+      tags: ["api", "spec"],
+    },
+    updatedAt: now,
+    body: `## Bối cảnh
+
+Cần một endpoint tạo giao dịch **idempotent** để client có thể retry an toàn khi mạng chập chờn.
+
+- Mọi request phải kèm \`Idempotency-Key\` (UUID v4)
+- Khoá được lưu tối đa 24 giờ
+- Trả về cùng một \`transaction_id\` cho mọi lần retry trùng khoá
+
+## Thiết kế
+
+\`\`\`text
+POST /v1/payments
+Idempotency-Key: 8f14e45f-ceea-467a-9fda-9b8e2f6c1a3d
+
+{ "amount": 250000, "currency": "VND" }
+\`\`\`
+
+## Câu hỏi mở
+
+> Có nên dùng cùng khoá cho hoàn tiền, hay tách namespace riêng?
+`,
+  },
+  "n-readme": {
+    id: "01JC8Q7K3M9X2Q",
+    path: "notes/bat-dau.md",
+    title: "Bắt đầu",
+    props: { status: "done", tags: ["guide"] },
+    updatedAt: now - 86_400_000,
+    body: `## Ba bước để có một vault
+
+- Tạo thư mục trên máy, hoặc mở thư mục đã có
+- Viết ghi chú bằng Markdown thuần
+- Bật đồng bộ Git nếu muốn chia sẻ với đồng đội
+
+Vault của bạn là **một thư mục bình thường**. Không có database độc quyền, không có lock-in.
+`,
+  },
+  "n-arch": {
+    id: "01JC8Q7K3M9X2R",
+    path: "notes/kien-truc.md",
+    title: "Kiến trúc",
+    props: { status: "doing", tags: ["arch"] },
+    updatedAt: now - 3_600_000,
+    body: `## Nguyên tắc
+
+Markdown là nguồn sự thật duy nhất. Index chỉ là bản dẫn xuất, xoá đi vẫn dựng lại được.
+
+- Rust xử lý I/O, Git, index, tìm kiếm
+- UI chỉ hiển thị và thu nhận ý định
+- Không có thao tác nào tự động ghi đè dữ liệu
+`,
+  },
+  "n-sync": {
+    id: "01JC8Q7K3M9X2S",
+    path: "notes/dong-bo-git.md",
+    title: "Đồng bộ Git",
+    props: { status: "todo", tags: ["git", "sync"] },
+    updatedAt: now - 7_200_000,
+    body: `## Mô hình
+
+Mỗi ghi chú là một file, nên hai người sửa hai ghi chú khác nhau không bao giờ xung đột.
+
+\`\`\`text
+gõ phím → autosave 800ms → commit 20s → push
+mỗi 10s: fetch → fast-forward nếu có thể
+\`\`\`
+`,
+  },
+  "n-ui": {
+    id: "01JC8Q7K3M9X2T",
+    path: "projects/design-system.md",
+    title: "Design system",
+    props: { status: "done", tags: ["design"] },
+    updatedAt: now - 120_000,
+    body: `## Hướng thẩm mỹ
+
+Minimalism / Swiss: nhiều khoảng trắng, đường kẻ 1px, không đổ bóng trừ popover.
+
+- Chữ UI: IBM Plex Sans
+- Số liệu và mã: JetBrains Mono
+- Màu nhấn duy nhất: xanh link
+`,
+  },
+  "n-tpl": {
+    id: "01JC8Q7K3M9X2U",
+    path: "templates/daily.md",
+    title: "Daily note",
+    props: { status: "todo", tags: ["template"] },
+    updatedAt: now - 172_800_000,
+    body: `## Việc hôm nay
+
+- [ ] 
+- [ ] 
+
+## Ghi chú
+
+`,
+  },
+};
+
+/** Mock không có frontmatter thô cũng không kiểm tra dialect → mặc định hợp lệ. */
+const docs: Record<string, NoteDoc> = Object.fromEntries(
+  Object.entries(rawDocs).map(([key, value]) => [key, { ...value, frontmatter: null, lossless: true }]),
+);
+
+export function mockSave(path: string, note: NoteUpdate): Promise<SaveResult> {
+  const doc = Object.values(rawDocs).find((d) => d.path === path);
+  if (doc) doc.body = note.body;
+  return Promise.resolve({ mtime: Date.now(), hash: "mock" });
+}
+
+export function mockVaultTree(): TreeNode[] {
+  return tree;
+}
+
+export function mockNote(path: string): NoteDoc | null {
+  const found = Object.values(docs).find((d) => d.path === path);
+  return found ?? null;
+}
+
+export function mockSearch(q: string): SearchHit[] {
+  const query = q.trim().toLowerCase();
+  if (!query) return [];
+  return Object.values(docs)
+    .filter((d) => d.title.toLowerCase().includes(query) || d.body.toLowerCase().includes(query))
+    .map((d) => ({
+      id: d.id,
+      path: d.path,
+      title: d.title,
+      snippet: d.body.split("\n").find((l) => l.toLowerCase().includes(query)) ?? "",
+    }));
+}
+
+export const mockSyncStatus: SyncStatus = {
+  state: "local",
+  message: "chưa cấu hình remote",
+};

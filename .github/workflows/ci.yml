@@ -1,0 +1,87 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  frontend:
+    name: frontend (typecheck + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Fixtures phải sinh được
+        run: node scripts/seed-fixtures.mjs fixtures/vault-small
+
+  rust:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài dependency hệ thống (Linux)
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: fmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # Test chạy trên crate lõi (không phụ thuộc WebView2) → ổn định trên mọi runner.
+      - name: test core
+        run: cargo test -p coopnote-core --all-features
+
+      - name: build app
+        run: cargo build --workspace
+
+  fixtures:
+    name: fixtures (không lọt file lạ)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/seed-fixtures.mjs fixtures/vault-small
+      - name: Sinh vault 10k (smoke)
+        run: node scripts/gen-vault.mjs 2000 fixtures/vault-10k
+      - name: Đếm note
+        run: |
+          count=$(find fixtures/vault-small -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/.*/*' | wc -l)
+          echo "md files: $count"
+          test "$count" -eq 23

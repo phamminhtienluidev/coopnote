@@ -1,0 +1,300 @@
+pub mod dialect;
+pub mod fs;
+pub mod watch;
+
+use crate::error::{AppError, Result};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteDoc {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+    pub props: BTreeMap<String, String>,
+    pub body: String,
+    /// Khối frontmatter thô (kể cả dấu ---), giữ nguyên để ghi lại không mất định dạng.
+    pub frontmatter: Option<String>,
+    /// alse → file có cú pháp ngoài dialect, UI phải mở ở source mode (ADR-010).
+    pub lossless: bool,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveResult {
+    pub mtime: u64,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Folder,
+    Note,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeNode {
+    pub id: String,
+    pub name: String,
+    pub kind: NodeKind,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<TreeNode>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultInfo {
+    pub root: String,
+    pub name: String,
+    pub note_count: usize,
+    pub is_git_repo: bool,
+}
+
+/// Một vault = một thư mục trên đĩa. Không giữ cache trong struct này để
+/// không bao giờ phục vụ dữ liệu cũ (index nằm ở tầng `index`, mốc M2).
+pub struct Vault {
+    root: PathBuf,
+}
+
+impl Vault {
+    pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
+        let root = root.into();
+        if !root.is_dir() {
+            return Err(AppError::NotFound(root.to_string_lossy().to_string()));
+        }
+        Ok(Self {
+            root: root.canonicalize().unwrap_or(root),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn is_git_repo(&self) -> bool {
+        self.root.join(".git").exists()
+    }
+
+    pub fn info(&self) -> Result<VaultInfo> {
+        Ok(VaultInfo {
+            root: self.root.to_string_lossy().to_string(),
+            name: self
+                .root
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "vault".to_string()),
+            note_count: self.notes()?.len(),
+            is_git_repo: self.is_git_repo(),
+        })
+    }
+
+    pub fn notes(&self) -> Result<Vec<String>> {
+        fs::list_markdown(&self.root)
+    }
+
+    pub fn read(&self, rel: &str) -> Result<NoteDoc> {
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        let raw = std::fs::read_to_string(&abs)?;
+        let parsed = dialect::parse(&raw);
+        let stem = Path::new(rel)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        let id = parsed
+            .frontmatter
+            .get("id")
+            .filter(|s| !s.trim().is_empty())
+            .cloned()
+            // M2 sẽ sinh ULID và ghi lại vào file. Phase 0: id dẫn xuất, không ghi.
+            .unwrap_or_else(|| format!("p:{}", fs::content_hash(rel.as_bytes())));
+
+        let (frontmatter, _) = crate::markdown::split_frontmatter(&raw);
+
+        Ok(NoteDoc {
+            id,
+            path: rel.to_string(),
+            title: dialect::display_title(&parsed, &stem),
+            props: parsed.frontmatter,
+            body: parsed.body,
+            frontmatter: frontmatter.map(|s| s.to_string()),
+            lossless: crate::markdown::is_lossless(&raw),
+            updated_at: modified_ms(&abs),
+        })
+    }
+
+    /// Ghi toàn bộ nội dung markdown (đã chuẩn hoá) — atomic, không bao giờ truncate trước.
+    pub fn save(&self, rel: &str, markdown: &str) -> Result<SaveResult> {
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        let canonical = crate::markdown::canonical_document(markdown);
+        fs::atomic_write(&abs, canonical.as_bytes())?;
+        Ok(SaveResult {
+            mtime: modified_ms(&abs),
+            hash: fs::content_hash(canonical.as_bytes()),
+        })
+    }
+
+    /// Lưu từ editor: frontmatter thô giữ nguyên + body (đã hoặc chưa chuẩn hoá).
+    pub fn save_note(
+        &self,
+        rel: &str,
+        frontmatter: Option<&str>,
+        body: &str,
+    ) -> Result<SaveResult> {
+        let document = match frontmatter {
+            Some(fm) => format!("{fm}\n\n{body}"),
+            None => body.to_string(),
+        };
+        self.save(rel, &document)
+    }
+
+    pub fn tree(&self) -> Result<Vec<TreeNode>> {
+        let mut trie = Trie::default();
+        for rel in self.notes()? {
+            trie.insert(&rel);
+        }
+        Ok(trie.into_nodes(""))
+    }
+}
+
+fn modified_ms(path: &Path) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[derive(Default)]
+struct Trie {
+    children: BTreeMap<String, Trie>,
+    is_note: bool,
+}
+
+impl Trie {
+    fn insert(&mut self, rel: &str) {
+        let mut node = self;
+        for part in rel.split('/').filter(|p| !p.is_empty()) {
+            node = node.children.entry(part.to_string()).or_default();
+        }
+        node.is_note = true;
+    }
+
+    fn into_nodes(self, prefix: &str) -> Vec<TreeNode> {
+        let mut out: Vec<TreeNode> = Vec::new();
+
+        for (name, child) in self.children {
+            let path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+
+            if child.is_note && child.children.is_empty() {
+                let stem = name
+                    .strip_suffix(".md")
+                    .or_else(|| name.strip_suffix(".MD"))
+                    .unwrap_or(&name);
+                out.push(TreeNode {
+                    id: format!("n:{path}"),
+                    name: stem.to_string(),
+                    kind: NodeKind::Note,
+                    path,
+                    children: None,
+                });
+            } else {
+                let children = child.into_nodes(&path);
+                out.push(TreeNode {
+                    id: format!("f:{path}"),
+                    name,
+                    kind: NodeKind::Folder,
+                    path,
+                    children: Some(children),
+                });
+            }
+        }
+
+        // Thư mục trước, file sau; trong cùng loại thì theo alphabet.
+        out.sort_by(|a, b| {
+            let rank = |k: &NodeKind| match k {
+                NodeKind::Folder => 0,
+                NodeKind::Note => 1,
+            };
+            rank(&a.kind)
+                .cmp(&rank(&b.kind))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vault_with(files: &[(&str, &str)]) -> (tempfile::TempDir, Vault) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (rel, content) in files {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            std::fs::write(path, content).expect("write");
+        }
+        let vault = Vault::open(dir.path()).expect("open vault");
+        (dir, vault)
+    }
+
+    #[test]
+    fn tree_groups_folders_before_notes() {
+        let (_dir, vault) = vault_with(&[
+            ("root.md", "# Root\n"),
+            ("notes/b.md", "# B\n"),
+            ("notes/a.md", "# A\n"),
+        ]);
+        let tree = vault.tree().expect("tree");
+
+        assert_eq!(tree.len(), 2);
+        assert!(matches!(tree[0].kind, NodeKind::Folder));
+        assert_eq!(tree[0].name, "notes");
+        let children = tree[0].children.as_ref().expect("children");
+        assert_eq!(children[0].name, "a");
+        assert_eq!(children[1].name, "b");
+    }
+
+    #[test]
+    fn read_uses_heading_as_title() {
+        let (_dir, vault) = vault_with(&[("n.md", "---\nstatus: doing\n---\n# Tiêu đề thật\n")]);
+        let doc = vault.read("n.md").expect("read");
+        assert_eq!(doc.title, "Tiêu đề thật");
+        assert_eq!(doc.props.get("status").map(String::as_str), Some("doing"));
+    }
+
+    #[test]
+    fn save_is_atomic_and_canonical() {
+        let (_dir, vault) = vault_with(&[("n.md", "old\n")]);
+        let res = vault.save("n.md", "# Mới\r\n\r\n\r\n").expect("save");
+        assert!(!res.hash.is_empty());
+
+        let disk = std::fs::read_to_string(vault.root().join("n.md")).expect("read");
+        assert_eq!(disk, "# Mới\n");
+    }
+
+    #[test]
+    fn save_rejects_traversal() {
+        let (_dir, vault) = vault_with(&[("n.md", "x")]);
+        assert!(vault.save("../outside.md", "x").is_err());
+    }
+
+    #[test]
+    fn counts_notes() {
+        let (_dir, vault) = vault_with(&[("a.md", "a"), ("x/b.md", "b")]);
+        assert_eq!(vault.info().expect("info").note_count, 2);
+    }
+}

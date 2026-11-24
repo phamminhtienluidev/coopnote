@@ -1,0 +1,346 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileText, LayoutGrid, Moon, PanelLeft, Sun } from "lucide-react";
+import { TopBar } from "./TopBar";
+import { Sidebar } from "@/features/explorer/Sidebar";
+import { DocView, type SaveState } from "@/features/editor/DocView";
+import { CommandPalette, type Command } from "@/features/palette/CommandPalette";
+import { StatusBar } from "@/features/sync/StatusBar";
+import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
+import { pickVaultDirectory } from "@/lib/dialog";
+import type { EditorChange, NoteDoc, SyncStatus, TreeNode, VaultInfo } from "@/lib/types";
+import { htmlToMd } from "@/features/editor/markdown-io";
+
+type Theme = "light" | "dark";
+
+const AUTOSAVE_MS = 800;
+/** Bỏ qua event watcher do chính app vừa ghi (tránh reset con trỏ). */
+const SELF_WRITE_GRACE_MS = 1200;
+
+function collectNotes(nodes: TreeNode[]): TreeNode[] {
+  return nodes.flatMap((n) => (n.kind === "note" ? [n] : collectNotes(n.children ?? [])));
+}
+
+function readTheme(): Theme {
+  const saved = localStorage.getItem("coopnote:theme");
+  if (saved === "light" || saved === "dark") return saved;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+export function App() {
+  const [tree, setTree] = useState<TreeNode[]>([]);
+  const [doc, setDoc] = useState<NoteDoc | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [activePath, setActivePath] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [vault, setVault] = useState<VaultInfo | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const timer = useRef<number | undefined>(undefined);
+  const pending = useRef<{ path: string; frontmatter: string | null; change: EditorChange } | null>(null);
+  const dirty = useRef(false);
+  const lastSaveAt = useRef(0);
+  const docRef = useRef<NoteDoc | null>(null);
+  docRef.current = doc;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("coopnote:theme", theme);
+  }, [theme]);
+
+  /** Mở một vault: nạp info, cây file, chọn note đầu tiên. */
+  const loadVault = useCallback(async (path: string) => {
+    const info = await ipc.vaultOpen(path);
+    setVault(info);
+    localStorage.setItem("coopnote:vault", path);
+
+    const t = await ipc.vaultTree();
+    setTree(t);
+    setActivePath(collectNotes(t)[0]?.path ?? null);
+  }, []);
+
+  const openVault = useCallback(async () => {
+    try {
+      const path = await pickVaultDirectory();
+      if (!path) return;
+      await loadVault(path);
+      setSaveError(null);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    }
+  }, [loadVault]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const s = await ipc.syncStatus().catch(() => null);
+      if (cancelled) return;
+      setSync(s);
+
+      const saved = localStorage.getItem("coopnote:vault");
+      if (isTauri() && saved) {
+        try {
+          await loadVault(saved);
+        } catch (err) {
+          setSaveError(err instanceof Error ? err.message : String(err));
+        }
+        return;
+      }
+
+      if (!isTauri()) {
+        const t = await ipc.vaultTree();
+        if (cancelled) return;
+        setTree(t);
+        const first = collectNotes(t)[0];
+        if (first) setActivePath(first.path);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadVault]);
+
+  /** Ghi ngay nội dung đang chờ (dùng khi đổi note, blur, đóng app). */
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    const snapshot = pending.current;
+    if (!snapshot || !dirty.current) return;
+    pending.current = null;
+
+    setSaveState("saving");
+    try {
+      // Chuyển HTML → Markdown đúng một lần, ở đây (không phải mỗi keystroke).
+      const body =
+        snapshot.change.kind === "md" ? snapshot.change.value : htmlToMd(snapshot.change.value);
+
+      await ipc.noteSave(snapshot.path, {
+        frontmatter: snapshot.frontmatter,
+        body,
+      });
+      dirty.current = false;
+      lastSaveAt.current = Date.now();
+      setSaveError(null);
+      setSaveState("saved");
+      setDoc((current) =>
+        current && current.path === snapshot.path ? { ...current, body } : current,
+      );
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+      setSaveState("error");
+      // Giữ lại để lần sau thử tiếp, không mất nội dung đang gõ.
+      pending.current = snapshot;
+    }
+  }, []);
+
+  const handleChange = useCallback(
+    (change: EditorChange) => {
+      const current = docRef.current;
+      if (!current) return;
+
+      pending.current = { path: current.path, frontmatter: current.frontmatter, change };
+      dirty.current = true;
+      setSaveState("dirty");
+
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS);
+    },
+    [flush],
+  );
+
+  // Đổi note: ghi nốt thay đổi của note cũ trước khi nạp note mới.
+  const openNote = useCallback(
+    (path: string) => {
+      if (path === activePath) return;
+      void flush();
+      setActivePath(path);
+    },
+    [activePath, flush],
+  );
+
+  useEffect(() => {
+    if (!activePath) return;
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      try {
+        const d = await ipc.noteRead(activePath);
+        if (!cancelled) {
+          setDoc(d);
+          setSaveState("idle");
+          setSaveError(null);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activePath]);
+
+  // Thay đổi từ bên ngoài (Notepad, Obsidian, git pull…).
+  useEffect(() => {
+    return onVaultChanged((paths) => {
+      const current = docRef.current;
+      if (!current) return;
+      if (!paths.includes(current.path)) return;
+      if (Date.now() - lastSaveAt.current < SELF_WRITE_GRACE_MS) return;
+
+      if (dirty.current) {
+        setSaveError("File vừa bị sửa bên ngoài. Bản bạn đang gõ sẽ ghi đè khi lưu.");
+        return;
+      }
+
+      void (async () => {
+        const fresh = await ipc.noteRead(current.path);
+        if (fresh) setDoc(fresh);
+      })();
+    });
+  }, []);
+
+  // Đóng app / mất focus: không để mất chữ đang chờ ghi.
+  useEffect(() => {
+    const onHide = () => void flush();
+    window.addEventListener("beforeunload", onHide);
+    window.addEventListener("blur", onHide);
+    return () => {
+      window.removeEventListener("beforeunload", onHide);
+      window.removeEventListener("blur", onHide);
+    };
+  }, [flush]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (mod && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+      } else if (mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void flush();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flush]);
+
+  const notes = useMemo(() => collectNotes(tree), [tree]);
+
+  const commands = useMemo<Command[]>(() => {
+    const noteCmds: Command[] = notes.map((n) => ({
+      id: `note:${n.path}`,
+      label: n.name,
+      hint: n.path.split("/").slice(-2).join("/"),
+      group: "Ghi chú",
+      icon: <FileText size={13} aria-hidden="true" />,
+      run: () => openNote(n.path),
+    }));
+    const actionCmds: Command[] = [
+      {
+        id: "action:theme",
+        label: "Đổi giao diện sáng / tối",
+        hint: theme === "dark" ? "sáng" : "tối",
+        group: "Lệnh",
+        icon: theme === "dark" ? <Sun size={13} aria-hidden="true" /> : <Moon size={13} aria-hidden="true" />,
+        run: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
+      },
+      {
+        id: "action:sidebar",
+        label: "Ẩn / hiện thanh bên",
+        hint: "Ctrl B",
+        group: "Lệnh",
+        icon: <PanelLeft size={13} aria-hidden="true" />,
+        run: () => setSidebarOpen((v) => !v),
+      },
+      {
+        id: "action:save",
+        label: "Lưu ngay",
+        hint: "Ctrl S",
+        group: "Lệnh",
+        icon: <FileText size={13} aria-hidden="true" />,
+        run: () => void flush(),
+      },
+      {
+        id: "action:views",
+        label: "Table & Kanban (chưa có ở M1)",
+        hint: "M3",
+        group: "Lệnh",
+        icon: <LayoutGrid size={13} aria-hidden="true" />,
+        run: () => undefined,
+      },
+    ];
+    return [...actionCmds, ...noteCmds];
+  }, [notes, theme, openNote, flush]);
+
+  const mode = isTauri() ? "tauri" : "browser";
+
+  return (
+    <>
+      <a className="skip-link" href="#main-doc">
+        Bỏ qua điều hướng
+      </a>
+      <div className="shell" data-sidebar={sidebarOpen ? "expanded" : "collapsed"}>
+        <Sidebar
+          vaultName={vault?.name ?? (mode === "tauri" ? "chưa mở vault" : "coopnote-demo")}
+          tree={tree}
+          activePath={activePath}
+          onOpenNote={openNote}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenVault={() => void openVault()}
+        />
+
+        <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
+          <TopBar
+            path={activePath}
+            theme={theme}
+            onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {mode === "tauri" && !vault ? (
+              <div className="doc">
+                <h1 style={{ fontSize: 22 }}>Chưa mở thư mục</h1>
+                <p>
+                  Chọn một thư mục trên máy để bắt đầu. Ghi chú nằm trong thư mục đó —
+                  không tải lên server nào.
+                </p>
+                <button
+                  type="button"
+                  className="btn"
+                  data-variant="primary"
+                  style={{ height: 38, padding: "0 16px" }}
+                  onClick={() => void openVault()}
+                >
+                  Mở thư mục…
+                </button>
+                {saveError ? (
+                  <div className="callout" data-tone="danger" role="alert" style={{ marginTop: 16 }}>
+                    <span>{saveError}</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <DocView
+                doc={doc}
+                loading={loading}
+                saveState={saveState}
+                saveError={saveError}
+                onChange={handleChange}
+              />
+            )}
+          </div>
+        </main>
+
+        <StatusBar status={sync} noteCount={notes.length} />
+      </div>
+
+      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
+    </>
+  );
+}

@@ -1,0 +1,50 @@
+[package]
+name = "coopnote"
+version = "0.1.0"
+description = "Local-first notes on Git — Obsidian storage, Notion views"
+authors = ["pham"]
+edition = "2021"
+rust-version = "1.77"
+
+[workspace]
+members = ["core"]
+resolver = "2"
+
+[lib]
+name = "coopnote_lib"
+# Desktop chỉ cần rlib. "staticlib"/"cdylib" chỉ dùng cho mobile (iOS/Android);
+# MinGW ld không link nổi cdylib của Tauri ("export ordinal too large"), còn CI MSVC thì được.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# --- Phase 0 ---
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+coopnote-core = { path = "core" }
+tauri-plugin-dialog = "2.0.0-rc.8"
+
+# --- Thêm theo từng mốc (dùng `cargo add` để Cargo tự chọn version) ---
+# M1: notify, notify-debouncer-full, comrak, proptest, insta
+# M2: gray_matter, rusqlite (feature "bundled")
+# M5: git2
+# M6: reqwest (rustls), keyring, wiremock
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.dev]
+# Giữ build nhanh nhưng vẫn debug được lõi.
+opt-level = 0
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

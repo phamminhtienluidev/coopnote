@@ -1,0 +1,61 @@
+export interface VaultInfo {
+  root: string;
+  name: string;
+  noteCount: number;
+  isGitRepo: boolean;
+}
+
+export type NodeKind = "folder" | "note";
+
+export interface TreeNode {
+  id: string;
+  name: string;
+  kind: NodeKind;
+  path: string;
+  children?: TreeNode[];
+}
+
+export type PropValue = string | string[];
+
+export interface NoteDoc {
+  id: string;
+  path: string;
+  title: string;
+  props: Record<string, PropValue>;
+  /** Markdown gốc của body (chưa gồm frontmatter). */
+  body: string;
+  /** Khối frontmatter thô (kể cả `---`), giữ nguyên để ghi lại không mất định dạng. */
+  frontmatter: string | null;
+  /** false → file ngoài dialect, phải mở ở chế độ Nguồn (ADR-010). */
+  lossless: boolean;
+  updatedAt: number;
+}
+
+/** Editor gửi HTML (rẻ) — chỉ chuyển sang markdown một lần khi thực sự lưu. */
+export type EditorChange = { kind: "html"; value: string } | { kind: "md"; value: string };
+
+export interface NoteUpdate {
+  frontmatter: string | null;
+  body: string;
+}
+
+export interface SaveResult {
+  mtime: number;
+  hash: string;
+}
+
+export type SyncState = "local" | "syncing" | "synced" | "incoming" | "error" | "conflict";
+
+export interface SyncStatus {
+  state: SyncState;
+  message: string;
+  remote?: string;
+  incoming?: number;
+}
+
+export interface SearchHit {
+  id: string;
+  path: string;
+  title: string;
+  snippet: string;
+}

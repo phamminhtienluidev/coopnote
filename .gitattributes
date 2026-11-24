@@ -1,0 +1,12 @@
+# Chuẩn hoá newline khi commit, nhưng KHÔNG đụng fixtures
+* text=auto eol=lf
+
+# Fixtures cố tình chứa CRLF/BOM để test → giữ nguyên byte
+fixtures/** -text
+
+# Binary
+*.png binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary

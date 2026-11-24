@@ -1,0 +1,643 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Design tokens — nguồn: design-system/coopnote/MASTER.md
+   Style: Minimalism / Swiss · Palette: Slate + link blue · Density: 6/10
+   Typography override: IBM Plex Sans (UI) + JetBrains Mono (code/data)
+   --------------------------------------------------------------------------- */
+:root {
+  --bg: #f8fafc;
+  --fg: #1e293b;
+  --card: #ffffff;
+  --card-fg: #1e293b;
+  --muted: #eaeff3;
+  --muted-fg: #475569;
+  --border: #e2e8f0;
+  --primary: #475569;
+  --on-primary: #ffffff;
+  --secondary: #64748b;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --destructive: #dc2626;
+  --ring: #2563eb;
+  --sidebar: #f1f5f9;
+
+  --r-sm: 4px;
+  --r: 6px;
+  --r-lg: 10px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 150ms;
+  --dur: 200ms;
+
+  --ui-font: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono-font: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #0b1220;
+  --fg: #e2e8f0;
+  --card: #111a2b;
+  --card-fg: #e2e8f0;
+  --muted: #1a2439;
+  --muted-fg: #94a3b8;
+  --border: #24314a;
+  --primary: #cbd5e1;
+  --on-primary: #0b1220;
+  --secondary: #64748b;
+  --accent: #60a5fa;
+  --on-accent: #0b1220;
+  --destructive: #f87171;
+  --ring: #60a5fa;
+  --sidebar: #0e1626;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-fg);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-fg);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-destructive: var(--destructive);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+
+  --font-sans: var(--ui-font);
+  --font-mono: var(--mono-font);
+
+  --radius-sm: var(--r-sm);
+  --radius-DEFAULT: var(--r);
+  --radius-lg: var(--r-lg);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--ui-font);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+  }
+
+  /* Focus: luôn hiện, không bao giờ xoá outline mà không thay thế */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 24%, transparent);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--muted-fg) 35%, transparent);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--muted-fg) 55%, transparent);
+    background-clip: content-box;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Components
+   -------------------------------------------------------------------------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w, 272px) 1fr;
+  grid-template-rows: 1fr 30px;
+  height: 100%;
+  overflow: hidden;
+}
+
+.shell[data-sidebar="collapsed"] {
+  --sidebar-w: 0px;
+}
+
+.sidebar {
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.shell[data-sidebar="collapsed"] .sidebar {
+  opacity: 0;
+  pointer-events: none;
+  border-right-color: transparent;
+}
+
+.workspace {
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.statusbar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-fg);
+  font-family: var(--mono-font);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+/* Nút: hit area >= 32px cho desktop, focus ring do base lo */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+  white-space: nowrap;
+}
+
+.btn:hover {
+  background: color-mix(in oklab, var(--muted-fg) 10%, transparent);
+}
+
+.btn:active {
+  background: color-mix(in oklab, var(--muted-fg) 16%, transparent);
+}
+
+.btn[data-variant="primary"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+.btn[data-variant="primary"]:hover {
+  background: color-mix(in oklab, var(--accent) 88%, black);
+}
+
+.btn[data-variant="outline"] {
+  border-color: var(--border);
+  background: var(--card);
+}
+.btn[data-variant="outline"]:hover {
+  border-color: color-mix(in oklab, var(--border) 60%, var(--muted-fg));
+}
+
+.btn[data-size="icon"] {
+  width: 32px;
+  padding: 0;
+}
+
+/* Trạng thái được chọn trong nhóm nút (ví dụ: Tài liệu / Bảng / Kanban) */
+.btn[aria-pressed="true"] {
+  background: var(--muted);
+  font-weight: 500;
+  color: var(--fg);
+}
+
+/* Hàng trong sidebar */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  color: var(--muted-fg);
+  font-size: 13px;
+  text-align: left;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.row:hover {
+  background: color-mix(in oklab, var(--muted-fg) 9%, transparent);
+  color: var(--fg);
+}
+.row[aria-current="true"] {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  color: var(--fg);
+  font-weight: 500;
+}
+.row[aria-current="true"] .row-mark {
+  background: var(--accent);
+}
+
+.row-mark {
+  width: 2px;
+  height: 14px;
+  border-radius: 2px;
+  background: transparent;
+  flex: none;
+}
+
+.section-label {
+  font-family: var(--mono-font);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  padding: 0 var(--space-2);
+}
+
+/* Editor */
+.doc {
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 40px 32px 120px;
+}
+
+.doc h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0 0 var(--space-2);
+}
+
+.doc h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: var(--space-8) 0 var(--space-3);
+}
+
+.doc p {
+  margin: 0 0 var(--space-4);
+  line-height: 1.65;
+  color: color-mix(in oklab, var(--fg) 88%, transparent);
+}
+
+.doc ul {
+  margin: 0 0 var(--space-4);
+  padding-left: 20px;
+  list-style: disc;
+  line-height: 1.65;
+}
+
+.doc li {
+  margin-bottom: 6px;
+}
+
+.doc li::marker {
+  color: var(--muted-fg);
+}
+
+.doc code {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+}
+
+.doc pre {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: var(--space-4);
+  overflow-x: auto;
+  margin: 0 0 var(--space-4);
+}
+
+.doc pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.doc blockquote {
+  margin: 0 0 var(--space-4);
+  padding: 2px 0 2px var(--space-4);
+  border-left: 2px solid var(--accent);
+  color: var(--muted-fg);
+}
+
+/* Callout: block tĩnh cho Phase 0 */
+.callout {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r);
+  background: var(--card);
+  margin: 0 0 var(--space-4);
+  font-size: 13px;
+}
+.callout[data-tone="warn"] {
+  border-left-color: #d97706;
+}
+.callout[data-tone="danger"] {
+  border-left-color: var(--destructive);
+}
+
+/* Frontmatter chips */
+.props {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--space-6);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-fg);
+  font-size: 11.5px;
+  font-family: var(--mono-font);
+  white-space: nowrap;
+}
+
+.chip b {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--muted-fg);
+  flex: none;
+}
+.chip-dot[data-status="doing"] {
+  background: #d97706;
+}
+.chip-dot[data-status="done"] {
+  background: #16a34a;
+}
+
+/* Command palette */
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in oklab, #0b1220 40%, transparent);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+  z-index: 60;
+  animation: fade var(--dur) var(--ease);
+}
+
+.palette {
+  width: min(560px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: 0 18px 48px -12px rgb(15 23 42 / 0.28);
+  overflow: hidden;
+  animation: lift var(--dur) var(--ease);
+}
+
+.palette input {
+  width: 100%;
+  height: 46px;
+  padding: 0 var(--space-4);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.palette-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.palette-item[data-active="true"] {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 28%, transparent);
+}
+.palette-item kbd {
+  margin-left: auto;
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--muted-fg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lift {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 8px 12px;
+}
+.skip-link:focus {
+  left: 8px;
+}
+
+/* --------------------------------------------------------------------------
+   Editor (M1) — TipTap / ProseMirror + chế độ nguồn
+   -------------------------------------------------------------------------- */
+
+.coopnote-editor {
+  outline: none;
+  min-height: 45vh;
+  padding-bottom: 64px;
+}
+
+.coopnote-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--muted-fg);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.coopnote-editor h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+.coopnote-editor ul,
+.coopnote-editor ol {
+  padding-left: 22px;
+  margin: 0 0 var(--space-4);
+  line-height: 1.65;
+}
+
+.coopnote-editor ul {
+  list-style: disc;
+}
+
+.coopnote-editor ol {
+  list-style: decimal;
+}
+
+.coopnote-editor li::marker {
+  color: var(--muted-fg);
+}
+
+.coopnote-editor blockquote {
+  margin: 0 0 var(--space-4);
+  padding: 2px 0 2px var(--space-4);
+  border-left: 2px solid var(--accent);
+  color: var(--muted-fg);
+}
+
+.coopnote-editor hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: var(--space-8) 0;
+}
+
+.coopnote-editor a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.source-editor {
+  width: 100%;
+  min-height: 50vh;
+  resize: vertical;
+  font-family: var(--mono-font);
+  font-size: 12.5px;
+  line-height: 1.75;
+  background: var(--muted);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: var(--space-4);
+}
+
+.source-editor:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* ProseMirror bọc mỗi list item trong <p> → bỏ margin để danh sách không bị giãn */
+.coopnote-editor li > p {
+  margin: 0;
+}
+
+.coopnote-editor li + li {
+  margin-top: 4px;
+}

@@ -1,0 +1,39 @@
+pub mod commands;
+pub mod state;
+
+use state::AppState;
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // Chế độ dev/automation: mở sẵn vault, khỏi phải bấm chọn thư mục.
+            if let Ok(path) = std::env::var("COOPNOTE_DEV_VAULT") {
+                if !path.trim().is_empty() {
+                    use tauri::Manager;
+                    let state = app.state::<AppState>();
+                    if let Err(err) =
+                        commands::vault_open(app.handle().clone(), state, path.clone())
+                    {
+                        eprintln!("COOPNOTE_DEV_VAULT={path} mở thất bại: {err}");
+                    }
+                }
+            }
+            Ok(())
+        })
+        .manage(AppState::new())
+        .invoke_handler(tauri::generate_handler![
+            commands::vault_open,
+            commands::vault_info,
+            commands::vault_tree,
+            commands::note_read,
+            commands::note_save,
+            commands::search,
+            commands::sync_status,
+            commands::auth_status,
+            commands::markdown_lossless,
+            commands::markdown_canonical,
+        ])
+        .run(tauri::generate_context!())
+        .expect("không khởi động được coopnote");
+}
