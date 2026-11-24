@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Calendar, Code2, Eye, Loader2, User } from "lucide-react";
-import type { EditorChange, NoteDoc, PropValue } from "@/lib/types";
+import type { Backlink, EditorChange, NoteDoc, PropValue } from "@/lib/types";
+import { ipc } from "@/lib/ipc";
 import { Editor } from "./Editor";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
@@ -76,12 +77,38 @@ interface Props {
   /** Lỗi khi nạp file (file bị xoá/đổi tên bên ngoài). */
   loadError?: string | null;
   onChange: (change: EditorChange) => void;
+  onOpenNote?: (path: string) => void;
 }
 
-export function DocView({ doc, loading, saveState, saveError, loadError, onChange }: Props) {
+export function DocView({
+  doc,
+  loading,
+  saveState,
+  saveError,
+  loadError,
+  onChange,
+  onOpenNote,
+}: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
   // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
   const [mode, setMode] = useState<"edit" | "source">("edit");
+  const [backlinks, setBacklinks] = useState<Backlink[]>([]);
+
+  useEffect(() => {
+    if (!doc) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const links = await ipc.backlinks(doc.path);
+        if (!cancelled) setBacklinks(links);
+      } catch {
+        if (!cancelled) setBacklinks([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doc?.path, doc?.updatedAt]);
   const canEdit = Boolean(doc?.lossless) && (doc?.editorGaps.length ?? 0) === 0;
 
   useEffect(() => {
@@ -211,6 +238,31 @@ export function DocView({ doc, loading, saveState, saveError, loadError, onChang
           onChange={(e) => onChange({ kind: "md", value: e.target.value })}
         />
       )}
+      {backlinks.length > 0 ? (
+        <section className="backlinks" aria-label="Được nhắc tới ở">
+          <h2 className="section-label" style={{ padding: 0, marginBottom: 8 }}>
+            Được nhắc tới ở ({backlinks.length})
+          </h2>
+          <ul className="space-y-1">
+            {backlinks.map((link) => (
+              <li key={link.id}>
+                <button
+                  type="button"
+                  className="row"
+                  style={{ height: 30, paddingLeft: 6 }}
+                  onClick={() => onOpenNote?.(link.path)}
+                >
+                  <span className="row-mark" aria-hidden="true" />
+                  <span className="truncate">{link.title}</span>
+                  <span className="ml-auto truncate font-mono text-[10px]" style={{ color: "var(--muted-fg)" }}>
+                    {link.path}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </article>
   );
 }

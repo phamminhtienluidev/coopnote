@@ -9,7 +9,7 @@
 Luồng chính: đăng nhập bằng email → viết ghi chú ngay (local) → khi cần chia sẻ mới tạo team,
 backend tạo repo private trên GitHub của owner và cấp token ngắn hạn cho từng thành viên.
 
-> Trạng thái: **Phase 0 → M3 xong** — editor TipTap, autosave, watcher, round-trip có property test, index SQLite incremental, Table virtualized + Kanban kéo thả. Backend mới ở mức spec (M5.5).
+> Trạng thái: **Phase 0 → M4 xong** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks. Backend mới ở mức spec (M5.5).
 
 ## Tài liệu
 
@@ -23,6 +23,7 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/M1.md](docs/M1.md) | Báo cáo M1: editor, watcher, round-trip, bug đã sửa |
 | [docs/M2.md](docs/M2.md) | Báo cáo M2: index SQLite, sync incremental, rebuild |
 | [docs/M3.md](docs/M3.md) | Báo cáo M3: Table/Kanban, sửa 1 dòng frontmatter, hoàn tác |
+| [docs/M4.md](docs/M4.md) | Báo cáo M4: FTS5, backlinks, link mồ côi |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

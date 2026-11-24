@@ -49,6 +49,12 @@ export interface TablePage {
   rows: TableRow[];
 }
 
+export interface Backlink {
+  id: string;
+  path: string;
+  title: string;
+}
+
 export interface IndexStatus {
   notes: number;
   dbPath: string;

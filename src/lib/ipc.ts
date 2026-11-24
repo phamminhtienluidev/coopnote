@@ -1,4 +1,5 @@
 import type {
+  Backlink,
   IndexStatus,
   NoteDoc,
   NoteUpdate,
@@ -10,6 +11,7 @@ import type {
   VaultInfo,
 } from "./types";
 import {
+  mockBacklinks,
   mockIndexStatus,
   mockNote,
   mockSave,
@@ -81,6 +83,11 @@ export const ipc = {
           sort: opts.sort ?? "title",
         })
       : Promise.resolve(mockTablePage(opts));
+  },
+
+  /** Note đang trỏ tới note này qua [[...]]. */
+  backlinks(path: string): Promise<Backlink[]> {
+    return isTauri() ? invoke("backlinks", { path }) : Promise.resolve(mockBacklinks(path));
   },
 
   indexStatus(): Promise<IndexStatus> {

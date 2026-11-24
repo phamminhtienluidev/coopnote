@@ -27,5 +27,25 @@ fn main() {
         }
     }
 
+    // CLI đo tìm kiếm: `coopnote.exe --search <db> <query>`
+    if let Some(pos) = args.iter().position(|a| a == "--search") {
+        let db = args.get(pos + 1).cloned().unwrap_or_default();
+        let q = args.get(pos + 2).cloned().unwrap_or_default();
+        if db.is_empty() || q.is_empty() {
+            eprintln!("dùng: coopnote --search <db-path> <query>");
+            std::process::exit(2);
+        }
+        match coopnote_lib::commands::search_report(std::path::Path::new(&db), &q) {
+            Ok(n) => {
+                println!("hits={n}");
+                std::process::exit(0);
+            }
+            Err(err) => {
+                eprintln!("search thất bại: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     coopnote_lib::run();
 }

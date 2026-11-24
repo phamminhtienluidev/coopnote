@@ -713,3 +713,23 @@
 .kanban-grip:active {
   cursor: grabbing;
 }
+
+.backlinks {
+  margin-top: var(--space-12);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+}
+
+/* Panel backlinks: giữ heading nhỏ, bỏ bullet của danh sách */
+.backlinks h2 {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  margin: 0 0 var(--space-2);
+  text-transform: uppercase;
+}
+
+.backlinks ul {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}

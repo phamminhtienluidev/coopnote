@@ -34,6 +34,7 @@ pub fn run() {
             commands::note_set_prop,
             commands::table_page,
             commands::search,
+            commands::backlinks,
             commands::sync_status,
             commands::auth_status,
             commands::markdown_lossless,

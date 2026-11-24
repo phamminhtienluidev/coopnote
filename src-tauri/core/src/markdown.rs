@@ -71,6 +71,9 @@ fn canonical_body_once(body: &str) -> String {
     }
 
     let text = out.replace("\r\n", "\n");
+    // comrak escape `[`/`]` trong text để tránh bị hiểu là link. Với wiki-link `[[...]]`,
+    // array index `[0]`… thì việc đó làm hỏng nội dung người dùng, nên trả lại ký tự gốc.
+    let text = text.replace("\\[", "[").replace("\\]", "]");
     crate::vault::dialect::canonical(&text)
 }
 
@@ -309,6 +312,19 @@ mod tests {
 
         // Hai dạng khác byte nhưng phải giữ nguyên từng dạng, không tự normalize.
         assert_ne!(nfc, nfd);
+    }
+
+    #[test]
+    fn brackets_are_not_escaped() {
+        for input in ["x [[B]] y", "array[0] = 1", "a [b] c", "[[Chưa tồn tại]]"] {
+            let out = canonical_body(input);
+            assert!(
+                !out.contains("\\["),
+                "bị escape: input={input:?} out={out:?}"
+            );
+        }
+        assert_eq!(canonical_body("[[B]]"), "[[B]]\n");
+        assert_eq!(canonical_body("array[0] = 1"), "array[0] = 1\n");
     }
 
     proptest! {

@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS links(
   PRIMARY KEY (src_id, dst_raw)
 );
 CREATE INDEX IF NOT EXISTS idx_links_dst ON links(dst_id);
+CREATE INDEX IF NOT EXISTS idx_notes_title_lower ON notes(lower(title));
+
+-- FTS5: remove_diacritics 2 → "nghieng" tìm được "nghiêng"
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+  id UNINDEXED,
+  title,
+  body,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
 "#;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -60,6 +69,56 @@ pub struct NoteRow {
 pub struct Page {
     pub total: usize,
     pub rows: Vec<NoteRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHitRow {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Backlink {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+}
+
+/// Tách `[[Tên note]]` khỏi body. Không dùng regex để core giữ ít dependency.
+fn extract_wiki_links(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'[' && bytes[i + 1] == b'[' {
+            if let Some(end) = body[i + 2..].find("]]") {
+                let raw = body[i + 2..i + 2 + end].trim();
+                if !raw.is_empty() && !out.iter().any(|x| x == raw) {
+                    out.push(raw.to_string());
+                }
+                i = i + 2 + end + 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Biến input người dùng thành query FTS an toàn: mỗi từ thành một cụm trong ngoặc kép
+/// (AND), escape `"` bên trong.
+fn build_match_query(query: &str) -> String {
+    let cleaned: Vec<String> = query
+        .split_whitespace()
+        .map(|token| token.replace('"', ""))
+        .filter(|token| !token.is_empty())
+        .map(|token| format!("\"{token}\""))
+        .collect();
+    cleaned.join(" ")
 }
 
 fn row_to_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteRow> {
@@ -282,6 +341,9 @@ impl Index {
             }
         }
         tx.commit().map_err(db_err)?;
+        if stats.added + stats.updated + stats.removed > 0 {
+            self.refresh_derived_all()?;
+        }
         Ok(stats)
     }
 
@@ -374,6 +436,7 @@ impl Index {
             .map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
+        self.refresh_derived_one(&doc.id)?;
         Ok(())
     }
 
@@ -475,6 +538,224 @@ impl Index {
             .map_err(db_err)?;
         let rows = stmt
             .query_map(params![note_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(db_err)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db_err)
+    }
+}
+
+impl Index {
+    /// Dựng lại toàn bộ FTS + links từ bảng `notes` (chạy sau khi sync có thay đổi).
+    fn refresh_derived_all(&mut self) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM notes_fts", [])
+            .map_err(db_err)?;
+        self.conn
+            .execute(
+                "INSERT INTO notes_fts(id, title, body) SELECT id, title, body FROM notes",
+                [],
+            )
+            .map_err(db_err)?;
+
+        self.conn.execute("DELETE FROM links", []).map_err(db_err)?;
+
+        let rows: Vec<(String, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, body FROM notes")
+                .map_err(db_err)?;
+            let mapped = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(db_err)?;
+            mapped
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(db_err)?
+        };
+
+        let tx = self.conn.transaction().map_err(db_err)?;
+        for (id, body) in &rows {
+            for target in extract_wiki_links(body) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO links(src_id, dst_raw, dst_id) VALUES (?1, ?2, NULL)",
+                    params![id, target],
+                )
+                .map_err(db_err)?;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+
+        self.resolve_links()
+    }
+
+    /// Cập nhật FTS + links cho một note (sau khi sửa prop / nội dung).
+    fn refresh_derived_one(&mut self, note_id: &str) -> Result<()> {
+        let row: Option<(String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, title, body FROM notes WHERE id = ?1",
+                params![note_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .ok();
+
+        self.conn
+            .execute("DELETE FROM notes_fts WHERE id = ?1", params![note_id])
+            .map_err(db_err)?;
+        self.conn
+            .execute("DELETE FROM links WHERE src_id = ?1", params![note_id])
+            .map_err(db_err)?;
+
+        if let Some((id, title, body)) = row {
+            self.conn
+                .execute(
+                    "INSERT INTO notes_fts(id, title, body) VALUES (?1, ?2, ?3)",
+                    params![id, title, body],
+                )
+                .map_err(db_err)?;
+            for target in extract_wiki_links(&body) {
+                self.conn
+                    .execute(
+                        "INSERT OR IGNORE INTO links(src_id, dst_raw, dst_id) VALUES (?1, ?2, NULL)",
+                        params![id, target],
+                    )
+                    .map_err(db_err)?;
+            }
+        }
+
+        self.resolve_links()
+    }
+
+    /// Gán `dst_id` cho link dựa trên title hoặc path của note đích.
+    ///
+    /// Làm bằng map trong Rust: SQLite không dùng expression index cho subquery
+    /// tương quan `lower(title) = lower(dst_raw)` → 10k link × 10k note = 121s.
+    fn resolve_links(&mut self) -> Result<()> {
+        use std::collections::HashMap;
+
+        let mut by_key: HashMap<String, String> = HashMap::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, title, path FROM notes")
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(db_err)?;
+            for item in rows {
+                let (id, title, path) = item.map_err(db_err)?;
+                by_key
+                    .entry(title.to_lowercase())
+                    .or_insert_with(|| id.clone());
+                by_key.entry(path.to_lowercase()).or_insert(id);
+            }
+        }
+
+        let pending: Vec<(i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT rowid, dst_raw FROM links WHERE dst_id IS NULL")
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(db_err)?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(db_err)?
+        };
+
+        if pending.is_empty() {
+            return Ok(());
+        }
+
+        let tx = self.conn.transaction().map_err(db_err)?;
+        for (rowid, raw) in pending {
+            if let Some(id) = by_key.get(&raw.to_lowercase()) {
+                tx.execute(
+                    "UPDATE links SET dst_id = ?1 WHERE rowid = ?2",
+                    params![id, rowid],
+                )
+                .map_err(db_err)?;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Tìm toàn văn bằng FTS5 (bỏ dấu được nhờ tokenizer `remove_diacritics 2`).
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHitRow>> {
+        let fts = build_match_query(query);
+        if fts.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT f.id, coalesce(n.path, ''), coalesce(n.title, ''),
+                        snippet(notes_fts, 2, '', '', '…', 12)
+                   FROM notes_fts f
+                   LEFT JOIN notes n ON n.id = f.id
+                  WHERE notes_fts MATCH ?1
+                  ORDER BY bm25(notes_fts)
+                  LIMIT ?2",
+            )
+            .map_err(db_err)?;
+
+        let rows = stmt
+            .query_map(params![fts, limit as i64], |row| {
+                Ok(SearchHitRow {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    title: row.get(2)?,
+                    snippet: row.get(3)?,
+                })
+            })
+            .map_err(db_err)?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db_err)
+    }
+
+    /// Những note đang trỏ tới note này.
+    pub fn backlinks(&self, note_id: &str) -> Result<Vec<Backlink>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT DISTINCT n.id, n.path, n.title
+                   FROM links l
+                   JOIN notes n ON n.id = l.src_id
+                  WHERE l.dst_id = ?1 AND l.src_id <> ?1
+                  ORDER BY n.title COLLATE NOCASE",
+            )
+            .map_err(db_err)?;
+
+        let rows = stmt
+            .query_map(params![note_id], |row| {
+                Ok(Backlink {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    title: row.get(2)?,
+                })
+            })
+            .map_err(db_err)?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db_err)
+    }
+
+    /// Link trỏ tới note chưa tồn tại (để UI gợi ý tạo file).
+    pub fn orphan_links(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT dst_raw FROM links WHERE dst_id IS NULL ORDER BY dst_raw")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
             .map_err(db_err)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(db_err)
@@ -585,6 +866,112 @@ mod tests {
         assert_eq!(index.note_count().expect("count"), 1);
     }
 
+    #[test]
+    fn search_ignores_diacritics() {
+        let (_dir, vault) = vault_with(&[
+            (
+                "nghieng.md",
+                "# Nghiêng\n\nMặt phẳng nghiêng và thanh toán.\n",
+            ),
+            ("other.md", "# Khác\n\nKhông liên quan.\n"),
+        ]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let hits = index.search("nghieng", 10).expect("search");
+        assert_eq!(hits.len(), 1, "hits = {hits:?}");
+        assert_eq!(hits[0].title, "Nghiêng");
+
+        let hits2 = index.search("thanh toan", 10).expect("search 2");
+        assert_eq!(hits2.len(), 1);
+        assert!(!hits2[0].snippet.is_empty());
+
+        assert!(index.search("khongcogi", 10).expect("search 3").is_empty());
+    }
+
+    #[test]
+    fn search_snippet_has_content() {
+        let (_dir, vault) = vault_with(&[(
+            "a.md",
+            "# A\n\nDòng đầu không liên quan.\n\nĐây là câu nói về idempotency trong API.\n",
+        )]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let hits = index.search("idempotency", 5).expect("search");
+        assert_eq!(hits.len(), 1);
+        assert!(
+            hits[0].snippet.contains("idempotency"),
+            "snippet = {:?}",
+            hits[0].snippet
+        );
+        assert!(!hits[0].path.is_empty());
+    }
+
+    #[test]
+    fn backlinks_are_resolved_by_title() {
+        let (_dir, vault) = vault_with(&[
+            (
+                "a.md",
+                "---\ntitle: Ghi chú A\n---\n\nTrỏ tới [[Ghi chú B]].\n",
+            ),
+            ("b.md", "---\ntitle: Ghi chú B\n---\n\nĐích.\n"),
+        ]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let b = index.note_meta("b.md").expect("q").expect("có B");
+        let links = index.backlinks(&b.id).expect("backlinks");
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].title, "Ghi chú A");
+    }
+
+    #[test]
+    fn orphan_links_are_listed() {
+        let (_dir, vault) = vault_with(&[("a.md", "Trỏ tới [[Chưa tồn tại]] và [[Cũng chưa]].\n")]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let orphans = index.orphan_links().expect("orphans");
+        assert_eq!(
+            orphans,
+            vec!["Chưa tồn tại".to_string(), "Cũng chưa".to_string()]
+        );
+    }
+
+    #[test]
+    fn wiki_link_extraction_handles_edges() {
+        assert_eq!(extract_wiki_links("[[a]]"), vec!["a".to_string()]);
+        assert_eq!(extract_wiki_links("[[a]] [[a]]"), vec!["a".to_string()]);
+        assert!(extract_wiki_links("[[]]").is_empty());
+        assert!(extract_wiki_links("[[chưa đóng").is_empty());
+        assert!(extract_wiki_links("không có link").is_empty());
+        assert_eq!(
+            extract_wiki_links("x [[Một]] y [[Hai]] z"),
+            vec!["Một".to_string(), "Hai".to_string()]
+        );
+    }
+
+    #[test]
+    fn refresh_after_edit_updates_search_and_links() {
+        let (_dir, vault) = vault_with(&[("a.md", "# A\n\nnội dung cũ\n")]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+        assert_eq!(index.search("cũ", 5).expect("s1").len(), 1);
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vault
+            .save_note("a.md", None, "# A\n\nnội dung mới [[B]]\n")
+            .expect("save");
+        index.sync_one(&vault, "a.md").expect("sync_one");
+
+        assert!(index.search("cũ", 5).expect("s2").is_empty());
+        assert_eq!(index.search("mới", 5).expect("s3").len(), 1);
+        assert_eq!(
+            index.orphan_links().expect("orphans"),
+            vec!["B".to_string()]
+        );
+    }
     #[test]
     fn page_paginates_and_filters() {
         let (_dir, vault) = vault_with(&[

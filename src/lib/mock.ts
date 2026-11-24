@@ -1,4 +1,4 @@
-import type { IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
+import type { Backlink, IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
 
 /**
  * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
@@ -101,6 +101,8 @@ Markdown là nguồn sự thật duy nhất. Index chỉ là bản dẫn xuất,
 
 - Rust xử lý I/O, Git, index, tìm kiếm
 - UI chỉ hiển thị và thu nhận ý định
+
+Xem thêm [[Thiết kế API thanh toán]] để hiểu luồng dữ liệu.
 - Không có thao tác nào tự động ghi đè dữ liệu
 `,
   },
@@ -197,6 +199,21 @@ export function mockSearch(q: string): SearchHit[] {
       title: d.title,
       snippet: d.body.split("\n").find((l) => l.toLowerCase().includes(query)) ?? "",
     }));
+}
+
+export function mockBacklinks(path: string): Backlink[] {
+  const target = Object.values(rawDocs).find((d) => d.path === path);
+  if (!target) return [];
+  return Object.values(rawDocs)
+    .filter((d) => d.path !== path)
+    .filter((d) => {
+      const lower = d.body.toLowerCase();
+      return (
+        lower.includes(`[[${target.title.toLowerCase()}]]`) ||
+        d.body.includes(`[[${target.title}]]`)
+      );
+    })
+    .map((d) => ({ id: d.id, path: d.path, title: d.title }));
 }
 
 export function mockTablePage(opts: {

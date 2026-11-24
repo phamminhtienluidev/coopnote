@@ -13,10 +13,19 @@ export interface Command {
 interface Props {
   open: boolean;
   commands: Command[];
+  /** Kết quả tìm kiếm toàn văn từ index (Rust). */
+  remoteResults?: Command[];
+  onQueryChange?: (query: string) => void;
   onClose: () => void;
 }
 
-export function CommandPalette({ open, commands, onClose }: Props) {
+export function CommandPalette({
+  open,
+  commands,
+  remoteResults = [],
+  onQueryChange,
+  onClose,
+}: Props) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -30,6 +39,19 @@ export function CommandPalette({ open, commands, onClose }: Props) {
     );
   }, [commands, query]);
 
+  // Khi đang gõ: kết quả toàn văn lên trước, lệnh cục bộ sau (bỏ trùng id).
+  const list = useMemo(() => {
+    if (!query.trim()) return commands;
+    const seen = new Set<string>();
+    const merged: Command[] = [];
+    for (const cmd of [...remoteResults, ...filtered]) {
+      if (seen.has(cmd.id)) continue;
+      seen.add(cmd.id);
+      merged.push(cmd);
+    }
+    return merged;
+  }, [commands, filtered, query, remoteResults]);
+
   useEffect(() => {
     if (!open) return;
     setQuery("");
@@ -39,8 +61,8 @@ export function CommandPalette({ open, commands, onClose }: Props) {
   }, [open]);
 
   useEffect(() => {
-    if (active > filtered.length - 1) setActive(Math.max(0, filtered.length - 1));
-  }, [filtered, active]);
+    if (active > list.length - 1) setActive(Math.max(0, list.length - 1));
+  }, [list, active]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,38 +96,41 @@ export function CommandPalette({ open, commands, onClose }: Props) {
             onClose();
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
-            setActive((a) => (filtered.length ? (a + 1) % filtered.length : 0));
+            setActive((a) => (list.length ? (a + 1) % list.length : 0));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setActive((a) => (filtered.length ? (a - 1 + filtered.length) % filtered.length : 0));
+            setActive((a) => (list.length ? (a - 1 + list.length) % list.length : 0));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            run(filtered[active]);
+            run(list[active]);
           }
         }}
       >
         <input
           ref={inputRef}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm ghi chú hoặc lệnh…"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            onQueryChange?.(e.target.value);
+          }}
+          placeholder="Tìm trong nội dung hoặc lệnh…"
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
-          aria-activedescendant={filtered[active] ? `cmd-${filtered[active].id}` : undefined}
+          aria-activedescendant={list[active] ? `cmd-${list[active].id}` : undefined}
           autoComplete="off"
           spellCheck={false}
         />
 
         <div className="palette-list" id="palette-list" role="listbox" ref={listRef}>
-          {filtered.length === 0 ? (
+          {list.length === 0 ? (
             <div className="px-3 py-6 text-center text-[12.5px]" style={{ color: "var(--muted-fg)" }}>
               Không có kết quả cho “{query}”
             </div>
           ) : (
-            filtered.map((cmd, i) => (
+            list.map((cmd, i) => (
               <div key={cmd.id}>
-                {i === 0 || filtered[i - 1]?.group !== cmd.group ? (
+                {i === 0 || list[i - 1]?.group !== cmd.group ? (
                   <div className="section-label px-2 pb-1 pt-3">{cmd.group}</div>
                 ) : null}
                 <div

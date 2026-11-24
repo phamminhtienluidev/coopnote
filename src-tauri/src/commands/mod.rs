@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use coopnote_core::auth::{self, AuthStatus};
 use coopnote_core::error::{AppError, Result};
-use coopnote_core::index::{Index, Page, SyncStats};
+use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::{
@@ -21,15 +21,6 @@ pub struct SyncStatus {
     pub remote: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub incoming: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchHit {
-    pub id: String,
-    pub path: String,
-    pub title: String,
-    pub snippet: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -62,7 +53,7 @@ fn with_vault<T>(state: &State<'_, AppState>, f: impl FnOnce(&Vault) -> Result<T
     f(vault)
 }
 
-/// `%APPDATA%/coopnote/vaults/<hash của đường dẫn vault>/index.sqlite`
+/// `%APPDATA%/<bundle id>/vaults/<hash đường dẫn vault>/index.sqlite`
 ///
 /// Index nằm ngoài vault (ADR-003): binary, ghi liên tục, không được vào git.
 pub fn index_db_path(app: &tauri::AppHandle, root: &Path) -> Result<PathBuf> {
@@ -86,7 +77,7 @@ pub fn vault_open(
     // Một lần quét duy nhất ở đây; sau đó cây file và số note lấy từ index.
     let db_path = index_db_path(&app, &root)?;
     let mut index = Index::open(&db_path)?;
-    let stats = index.sync(&vault)?;
+    index.sync(&vault)?;
     let note_count = index.note_count()?;
     let info = VaultInfo {
         root: root.to_string_lossy().to_string(),
@@ -148,7 +139,6 @@ pub fn vault_open(
         *guard = Some(vault);
     }
 
-    let _ = stats;
     Ok(info)
 }
 
@@ -247,7 +237,6 @@ pub fn note_set_prop(
     let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
     let result = vault.set_prop(&path, &key, &value)?;
 
-    // Cập nhật index đúng 1 file để Table/Kanban thấy ngay.
     if let Ok(mut index_guard) = state.index.lock() {
         if let Some(index) = index_guard.as_mut() {
             let _ = index.sync_one(vault, &path);
@@ -280,51 +269,33 @@ pub fn table_page(
     )
 }
 
-/// Phase 0: quét tuyến tính. M4 thay bằng FTS5 trong index (ADR-006).
+/// Tìm toàn văn bằng FTS5 (bỏ dấu tiếng Việt được nhờ tokenizer).
 #[tauri::command]
 pub fn search(
     state: State<'_, AppState>,
     q: String,
     limit: Option<usize>,
-) -> Result<Vec<SearchHit>> {
-    let query = q.trim().to_lowercase();
-    if query.is_empty() {
-        return Ok(Vec::new());
-    }
-    let limit = limit.unwrap_or(30).clamp(1, 200);
+) -> Result<Vec<SearchHitRow>> {
+    let guard = state
+        .index
+        .lock()
+        .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
+    let index = guard.as_ref().ok_or(AppError::NoVault)?;
+    index.search(&q, limit.unwrap_or(30).clamp(1, 200))
+}
 
-    with_vault(&state, |vault| {
-        let mut hits = Vec::new();
-        for path in vault.notes()? {
-            if hits.len() >= limit {
-                break;
-            }
-            let doc = match vault.read(&path) {
-                Ok(d) => d,
-                Err(_) => continue,
-            };
-            if doc.title.to_lowercase().contains(&query) || doc.body.to_lowercase().contains(&query)
-            {
-                let snippet = doc
-                    .body
-                    .lines()
-                    .find(|l| l.to_lowercase().contains(&query))
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(160)
-                    .collect::<String>();
-
-                hits.push(SearchHit {
-                    id: doc.id,
-                    path: doc.path,
-                    title: doc.title,
-                    snippet,
-                });
-            }
-        }
-        Ok(hits)
-    })
+/// Những note đang trỏ tới note này qua `[[...]]`.
+#[tauri::command]
+pub fn backlinks(state: State<'_, AppState>, path: String) -> Result<Vec<Backlink>> {
+    let guard = state
+        .index
+        .lock()
+        .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
+    let index = guard.as_ref().ok_or(AppError::NoVault)?;
+    let meta = index
+        .note_meta(&path)?
+        .ok_or_else(|| AppError::NotFound(path.clone()))?;
+    index.backlinks(&meta.id)
 }
 
 #[tauri::command]
@@ -376,4 +347,10 @@ pub fn index_report(vault_path: &str, db_path: &Path) -> Result<SyncStats> {
     let vault = Vault::open(vault_path)?;
     let mut index = Index::open(db_path)?;
     index.sync(&vault)
+}
+
+/// Dùng cho CLI `--search`: đo độ trễ tìm kiếm trên index có sẵn.
+pub fn search_report(db_path: &Path, query: &str) -> Result<usize> {
+    let index = Index::open(db_path)?;
+    Ok(index.search(query, 20)?.len())
 }

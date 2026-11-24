@@ -28,7 +28,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 3 | **M2** — index SQLite + frontmatter | 🟢 | schema notes/props/links, sync incremental (mtime+size), rebuild test, CLI `--index-report`, nối vào `vault_open`/`vault_tree`/watcher; `docs/M2.md` | chỉ còn đo perf vault 10k |
 
 | 4 | **M3** — Table + Kanban | 🟢 | `set_prop` đổi đúng 1 dòng (test byte), `Index::page/sync_one`, Table virtualized, Kanban dnd + hoàn tác; `docs/M3.md` | đánh đổi: chưa sort trong cột, chưa sửa cell inline, undo 1 bước |
-| 5 | **M4** — Search + backlinks | ⬜ | — | toàn bộ |
+| 5 | **M4** — Search + backlinks | 🟢 | FTS5 bỏ dấu, snippet, backlinks, link mồ côi, palette tìm trong nội dung; `docs/M4.md` | `[[...]]` chưa click được trong editor; chưa tạo note từ link mồ côi |
 | 6 | **M5** — Git local | ⬜ | — | toàn bộ (gate `git fsck` sau chaos test) |
 | 7 | **M5.5** — Backend auth | ⬜ | spec: `docs/BACKEND.md` | chốt B1 (TS Workers vs Rust axum) rồi code |
 | 8 | **M6a** — Team/invite/role | ⬜ | spec | toàn bộ |
@@ -38,7 +38,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 12 | **M8** — Ảnh & đính kèm | ⬜ | — | toàn bộ |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 4/13.** Theo khối lượng ước tính: ~35%.
+**Tiến độ theo số mốc: 5/13.** Theo khối lượng ước tính: ~45%.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.
@@ -136,7 +136,7 @@ View **không bao giờ** sửa body của file.
 
 ---
 
-## M4 — Search + link/backlinks (Tuần 3, đầu)
+## M4 — Search + link/backlinks (Tuần 3, đầu) 🟢 **xong 2026-11-25** (`docs/M4.md`)
 
 ### Test
 - FTS5 tiếng Việt: `nghieng` ↔ `nghiêng` (chốt: `unicode61 remove_diacritics 2`).

@@ -43,6 +43,8 @@ export function App() {
   const [view, setView] = useState<ViewKind>("doc");
   /** Tăng sau mỗi lần ghi thành công → Table/Kanban nạp lại. */
   const [dataVersion, setDataVersion] = useState(0);
+  const [remoteHits, setRemoteHits] = useState<Command[]>([]);
+  const searchTimer = useRef<number | undefined>(undefined);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -268,6 +270,40 @@ export function App() {
 
   const notes = useMemo(() => collectNotes(tree), [tree]);
 
+  /** Tìm toàn văn qua FTS5 (Rust) — debounce 150ms khi gõ trong palette. */
+  const handleQuery = useCallback(
+    (q: string) => {
+      window.clearTimeout(searchTimer.current);
+      if (q.trim().length < 2) {
+        setRemoteHits([]);
+        return;
+      }
+      searchTimer.current = window.setTimeout(() => {
+        void (async () => {
+          try {
+            const hits = await ipc.search(q);
+            setRemoteHits(
+              hits.slice(0, 8).map((hit) => ({
+                id: `note:${hit.path}`,
+                label: hit.title,
+                hint: hit.snippet ? hit.snippet.slice(0, 48) : hit.path,
+                group: "Kết quả trong nội dung",
+                icon: <FileText size={13} aria-hidden="true" />,
+                run: () => {
+                  openNote(hit.path);
+                  setView("doc");
+                },
+              })),
+            );
+          } catch {
+            setRemoteHits([]);
+          }
+        })();
+      }, 150);
+    },
+    [openNote],
+  );
+
   const commands = useMemo<Command[]>(() => {
     const noteCmds: Command[] = notes.map((n) => ({
       id: `note:${n.path}`,
@@ -371,6 +407,10 @@ export function App() {
                 saveError={saveError}
                 loadError={loadError}
                 onChange={handleChange}
+                onOpenNote={(path) => {
+                  openNote(path);
+                  setView("doc");
+                }}
               />
             </div>
           ) : view === "table" ? (
@@ -399,6 +439,10 @@ export function App() {
                 saveError={saveError}
                 loadError={loadError}
                 onChange={handleChange}
+                onOpenNote={(path) => {
+                  openNote(path);
+                  setView("doc");
+                }}
               />
             </div>
           )}
@@ -407,7 +451,13 @@ export function App() {
         <StatusBar status={sync} noteCount={notes.length} indexNotes={indexNotes} />
       </div>
 
-      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        commands={commands}
+        remoteResults={remoteHits}
+        onQueryChange={handleQuery}
+        onClose={() => setPaletteOpen(false)}
+      />
     </>
   );
 }
