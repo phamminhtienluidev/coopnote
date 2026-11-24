@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod index;
 pub mod markdown;
 pub mod vault;
 

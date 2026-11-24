@@ -9,6 +9,7 @@ pub enum AppError {
     InvalidPath(String),
     NotFound(String),
     Unsupported(String),
+    Database(String),
 }
 
 impl AppError {
@@ -19,6 +20,7 @@ impl AppError {
             AppError::InvalidPath(_) => "invalid_path",
             AppError::NotFound(_) => "not_found",
             AppError::Unsupported(_) => "unsupported",
+            AppError::Database(_) => "db",
         }
     }
 
@@ -29,6 +31,7 @@ impl AppError {
             AppError::Io(_) => Some("Kiểm tra quyền ghi và dung lượng ổ đĩa."),
             AppError::NotFound(_) => None,
             AppError::Unsupported(_) => None,
+            AppError::Database(_) => Some("Index có thể bị hỏng — xoá và dựng lại."),
         }
     }
 }
@@ -41,6 +44,7 @@ impl fmt::Display for AppError {
             AppError::InvalidPath(p) => write!(f, "đường dẫn không hợp lệ: {p}"),
             AppError::NotFound(p) => write!(f, "không tìm thấy: {p}"),
             AppError::Unsupported(what) => write!(f, "chưa hỗ trợ: {what}"),
+            AppError::Database(e) => write!(f, "lỗi database: {e}"),
         }
     }
 }
