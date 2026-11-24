@@ -20,6 +20,8 @@ pub struct NoteDoc {
     pub frontmatter: Option<String>,
     /// alse → file có cú pháp ngoài dialect, UI phải mở ở source mode (ADR-010).
     pub lossless: bool,
+    /// Cấu trúc editor chưa biểu diễn được (table, image, html, footnote, heading>3).
+    pub editor_gaps: Vec<String>,
     pub updated_at: u64,
 }
 
@@ -117,6 +119,7 @@ impl Vault {
             .unwrap_or_else(|| format!("p:{}", fs::content_hash(rel.as_bytes())));
 
         let (frontmatter, _) = crate::markdown::split_frontmatter(&raw);
+        let editor_gaps = crate::markdown::editor_gaps(&parsed.body);
 
         Ok(NoteDoc {
             id,
@@ -126,6 +129,7 @@ impl Vault {
             body: parsed.body,
             frontmatter: frontmatter.map(|s| s.to_string()),
             lossless: crate::markdown::is_lossless(&raw),
+            editor_gaps,
             updated_at: modified_ms(&abs),
         })
     }

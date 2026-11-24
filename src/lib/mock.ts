@@ -27,6 +27,7 @@ const tree: TreeNode[] = [
     children: [
       { id: "n-api", name: "Thiết kế API thanh toán", kind: "note", path: "projects/api-thanh-toan.md" },
       { id: "n-ui", name: "Design system", kind: "note", path: "projects/design-system.md" },
+      { id: "n-bang", name: "Bảng dữ liệu", kind: "note", path: "projects/bang.md" },
     ],
   },
   {
@@ -38,7 +39,8 @@ const tree: TreeNode[] = [
   },
 ];
 
-const rawDocs: Record<string, Omit<NoteDoc, "frontmatter" | "lossless">> = {
+type MockDoc = Omit<NoteDoc, "frontmatter" | "lossless" | "editorGaps"> & { editorGaps?: string[] };
+const rawDocs: Record<string, MockDoc> = {
   "n-api": {
     id: "01JC8Q7K3M9X2P",
     path: "projects/api-thanh-toan.md",
@@ -133,6 +135,20 @@ Minimalism / Swiss: nhiều khoảng trắng, đường kẻ 1px, không đổ b
 - Màu nhấn duy nhất: xanh link
 `,
   },
+  "n-bang": {
+    id: "01JC8Q7K3M9X2W",
+    path: "projects/bang.md",
+    title: "Bảng dữ liệu",
+    props: { status: "doing" },
+    updatedAt: now - 60_000,
+    editorGaps: ["table"],
+    body: `| Trạng thái | Ý nghĩa |
+|---|---|
+| todo | Chưa làm |
+| doing | Đang làm |
+| done | Xong |
+`,
+  },
   "n-tpl": {
     id: "01JC8Q7K3M9X2U",
     path: "templates/daily.md",
@@ -152,7 +168,7 @@ Minimalism / Swiss: nhiều khoảng trắng, đường kẻ 1px, không đổ b
 
 /** Mock không có frontmatter thô cũng không kiểm tra dialect → mặc định hợp lệ. */
 const docs: Record<string, NoteDoc> = Object.fromEntries(
-  Object.entries(rawDocs).map(([key, value]) => [key, { ...value, frontmatter: null, lossless: true }]),
+  Object.entries(rawDocs).map(([key, value]) => [key, { frontmatter: null, lossless: true, editorGaps: [], ...value }]),
 );
 
 export function mockSave(path: string, note: NoteUpdate): Promise<SaveResult> {

@@ -77,13 +77,15 @@ interface Props {
 }
 
 export function DocView({ doc, loading, saveState, saveError, onChange }: Props) {
-  // File ngoài dialect → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
+  // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
+  // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
   const [mode, setMode] = useState<"edit" | "source">("edit");
+  const canEdit = Boolean(doc?.lossless) && (doc?.editorGaps.length ?? 0) === 0;
 
   useEffect(() => {
     if (!doc) return;
-    setMode(doc.lossless ? "edit" : "source");
-  }, [doc?.id, doc?.lossless]);
+    setMode(doc.lossless && doc.editorGaps.length === 0 ? "edit" : "source");
+  }, [doc?.id, doc?.lossless, doc?.editorGaps]);
 
   if (loading) {
     return (
@@ -132,8 +134,8 @@ export function DocView({ doc, loading, saveState, saveError, onChange }: Props)
               style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
               aria-pressed={mode === "edit"}
               onClick={() => setMode("edit")}
-              disabled={!doc.lossless}
-              title={doc.lossless ? "Chế độ soạn thảo" : "File ngoài dialect — chỉ xem/sửa nguồn"}
+              disabled={!canEdit}
+              title={canEdit ? "Chế độ soạn thảo" : "File chứa cấu trúc editor chưa hỗ trợ — chỉ sửa nguồn"}
             >
               <Eye size={12} aria-hidden="true" />
               Soạn
@@ -163,8 +165,15 @@ export function DocView({ doc, loading, saveState, saveError, onChange }: Props)
         {!doc.lossless ? (
           <div className="callout" data-tone="warn">
             <span>
-              File có cú pháp ngoài dialect (HTML thô, footnote lạ…). App đang mở ở chế độ{" "}
-              <b>Nguồn</b> để không làm hỏng nội dung.
+              File có cú pháp ngoài dialect nên app đang mở ở chế độ <b>Nguồn</b> để không làm
+              hỏng nội dung.
+            </span>
+          </div>
+        ) : doc.editorGaps.length > 0 ? (
+          <div className="callout" data-tone="warn">
+            <span>
+              Editor chưa hỗ trợ: <b>{doc.editorGaps.join(", ")}</b>. Đang mở ở chế độ{" "}
+              <b>Nguồn</b> — sửa ở đây vẫn an toàn, chỉ không có định dạng trực quan.
             </span>
           </div>
         ) : null}

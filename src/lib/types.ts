@@ -28,6 +28,8 @@ export interface NoteDoc {
   frontmatter: string | null;
   /** false → file ngoài dialect, phải mở ở chế độ Nguồn (ADR-010). */
   lossless: boolean;
+  /** Cấu trúc editor chưa biểu diễn được: 	able · image · html · ootnote · heading>3. */
+  editorGaps: string[];
   updatedAt: number;
 }
 

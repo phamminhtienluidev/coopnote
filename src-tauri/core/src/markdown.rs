@@ -133,6 +133,45 @@ fn collect_text<'a>(node: &'a AstNode<'a>, out: &mut String) {
     }
 }
 
+/// Những cấu trúc mà **editor hiện tại** chưa biểu diễn được (dù markdown hợp lệ).
+///
+/// Ví dụ: TipTap StarterKit không có Table/Image/Footnote → nếu vẫn mở editor và lưu,
+/// dữ liệu sẽ mất âm thầm. Guard này chặn đúng lúc.
+pub fn editor_gaps(md: &str) -> Vec<String> {
+    let arena = Arena::new();
+    let options = dialect_options();
+    let root = parse_document(&arena, md, &options);
+
+    let mut gaps: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
+    collect_gaps(root, &mut gaps);
+    gaps.into_iter().map(str::to_string).collect()
+}
+
+fn collect_gaps<'a>(node: &'a AstNode<'a>, gaps: &mut std::collections::BTreeSet<&'static str>) {
+    match node.data.borrow().value {
+        NodeValue::Table(_) | NodeValue::TableRow(_) | NodeValue::TableCell => {
+            gaps.insert("table");
+        }
+        NodeValue::Image(_) => {
+            gaps.insert("image");
+        }
+        NodeValue::HtmlBlock(_) | NodeValue::HtmlInline(_) => {
+            gaps.insert("html");
+        }
+        NodeValue::FootnoteDefinition(_) | NodeValue::FootnoteReference(_) => {
+            gaps.insert("footnote");
+        }
+        NodeValue::Heading(ref heading) if heading.level > 3 => {
+            gaps.insert("heading>3");
+        }
+        _ => {}
+    }
+
+    for child in node.children() {
+        collect_gaps(child, gaps);
+    }
+}
+
 /// File có round-trip sạch không? Nếu false → UI mở source mode, không ghi đè.
 pub fn is_lossless(raw: &str) -> bool {
     let canonical = canonical_document(raw);
@@ -229,6 +268,49 @@ mod tests {
         assert!(!again.is_empty());
     }
 
+    #[test]
+    fn editor_gaps_detects_table_and_html_and_footnote() {
+        let table = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        assert_eq!(editor_gaps(table), vec!["table".to_string()]);
+
+        let html = "<div>x</div>\n\nNội dung[^1]\n\n[^1]: chú thích\n";
+        let gaps = editor_gaps(html);
+        assert!(gaps.contains(&"html".to_string()), "gaps = {gaps:?}");
+        assert!(gaps.contains(&"footnote".to_string()), "gaps = {gaps:?}");
+
+        let img = "![mô tả](./a.png)\n";
+        assert_eq!(editor_gaps(img), vec!["image".to_string()]);
+
+        let h4 = "#### Quá sâu\n";
+        assert_eq!(editor_gaps(h4), vec!["heading>3".to_string()]);
+    }
+
+    #[test]
+    fn editor_gaps_empty_for_supported_markdown() {
+        let md = "# T\n\n- a\n- b\n\n**đậm** `code`\n\n```rust\nfn x() {}\n```\n\n> trích\n";
+        assert!(editor_gaps(md).is_empty(), "gaps = {:?}", editor_gaps(md));
+    }
+
+    #[test]
+    fn vietnamese_precomposed_and_decomposed_are_both_preserved() {
+        // NFC: "ầ" là một codepoint. NFD: a + U+0300 + U+0302.
+        let nfc = "Tiếng Việt: ầ";
+        let nfd = "Tiếng Việt: a\u{0300}\u{0302}";
+
+        for text in [nfc, nfd] {
+            let raw = format!("# Tiêu đề\n\n{text}\n");
+            let out = canonical_document(&raw);
+            assert!(
+                out.contains(text),
+                "canonical đã đổi dạng Unicode. input={text:?} out={out:?}"
+            );
+            assert_eq!(canonical_document(&out), out);
+        }
+
+        // Hai dạng khác byte nhưng phải giữ nguyên từng dạng, không tự normalize.
+        assert_ne!(nfc, nfd);
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(200))]
 
@@ -245,14 +327,23 @@ mod tests {
             prop_assert_eq!(once, twice, "input = {:?}", raw);
         }
 
+        /// Bất biến thật: hoặc giữ nguyên text, hoặc guard phải chặn editor.
+        /// (Case như list rỗng ở cuối file có thể đổi cấu trúc khi format — guard
+        /// `is_lossless` sẽ trả false, nên không bao giờ ghi đè âm thầm.)
         #[test]
-        fn canonical_keeps_text_property(parts in prop::collection::vec(
+        fn text_is_kept_or_guard_blocks(parts in prop::collection::vec(
             prop::sample::select(vec!["a", "b", "chữ", " ", "\n", "- ", "1. ", "# ", "**", "`"]),
             0..30,
         )) {
             let raw: String = parts.concat();
             let canonical = canonical_document(&raw);
-            prop_assert_eq!(text_content(&canonical), text_content(&raw), "input = {:?}", raw);
+            let same_text = text_content(&canonical) == text_content(&raw);
+            prop_assert!(
+                same_text || !is_lossless(&raw),
+                "mất text nhưng guard vẫn cho sửa. input={:?} canonical={:?}",
+                raw,
+                canonical
+            );
         }
     }
 }

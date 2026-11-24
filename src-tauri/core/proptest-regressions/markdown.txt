@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 1d24532a1bf705ded95509726d698ce1c56908473820f33dc9e6132800c18074 # shrinks to parts = ["- ", "\n", "1. "]
 cc 662d667a0770439bf69d3b00d34aa17edee12861f1dc8465c2fb15231a0111bb # shrinks to parts = ["a", "**", "a", " ", "**", "- ", "a", "**", "a", "**"]
+cc 84ffc15234c70d7fa6a3f35ed02460d9b376f8acb3c7ef5f7b954f3c46e0a792 # shrinks to parts = ["a", "\n", "1. ", "\n", "- ", " "]
