@@ -31,6 +31,8 @@ pub fn run() {
             commands::index_rebuild,
             commands::note_read,
             commands::note_save,
+            commands::note_set_prop,
+            commands::table_page,
             commands::search,
             commands::sync_status,
             commands::auth_status,

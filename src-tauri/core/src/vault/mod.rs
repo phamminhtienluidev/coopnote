@@ -164,6 +164,75 @@ impl Vault {
         })
     }
 
+    /// Sửa **đúng một dòng** frontmatter, giữ nguyên byte phần còn lại (kể cả CRLF,
+    /// thứ tự key, quote, body). Đây là nền của Kanban: kéo thẻ không được làm
+    /// format lại cả file (gate M3).
+    pub fn set_prop(&self, rel: &str, key: &str, value: &str) -> Result<SaveResult> {
+        if key.is_empty() || key.contains(':') || key.contains('\n') {
+            return Err(AppError::InvalidPath(format!("key không hợp lệ: {key:?}")));
+        }
+        if value.contains('\n') {
+            return Err(AppError::Unsupported(
+                "giá trị prop không được chứa xuống dòng".into(),
+            ));
+        }
+
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        let raw = std::fs::read_to_string(&abs)?;
+        let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+
+        let mut lines: Vec<String> = raw.split_inclusive('\n').map(str::to_string).collect();
+
+        // Tìm khối frontmatter ở đầu file.
+        let fm_open = lines
+            .first()
+            .map(|l| l.trim_end_matches(['\r', '\n']) == "---")
+            .unwrap_or(false);
+
+        let text = if fm_open {
+            let close = lines
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, l)| l.trim_end_matches(['\r', '\n']) == "---")
+                .map(|(i, _)| i);
+
+            match close {
+                Some(close_idx) => {
+                    let existing = (1..close_idx)
+                        .find(|&i| lines[i].trim_start().starts_with(&format!("{key}:")));
+
+                    match existing {
+                        Some(i) => {
+                            let had_eol = lines[i].ends_with('\n');
+                            lines[i] = if had_eol {
+                                format!("{key}: {value}{eol}")
+                            } else {
+                                format!("{key}: {value}")
+                            };
+                        }
+                        None => {
+                            lines.insert(close_idx, format!("{key}: {value}{eol}"));
+                        }
+                    }
+                    lines.concat()
+                }
+                None => {
+                    // Có `---` mở nhưng không đóng → coi như không có frontmatter.
+                    format!("---{eol}{key}: {value}{eol}---{eol}{eol}{raw}")
+                }
+            }
+        } else {
+            format!("---{eol}{key}: {value}{eol}---{eol}{eol}{raw}")
+        };
+
+        fs::atomic_write(&abs, text.as_bytes())?;
+        Ok(SaveResult {
+            mtime: modified_ms(&abs),
+            hash: fs::content_hash(text.as_bytes()),
+        })
+    }
+
     /// Ghi toàn bộ nội dung markdown (đã chuẩn hoá) — atomic, không bao giờ truncate trước.
     pub fn save(&self, rel: &str, markdown: &str) -> Result<SaveResult> {
         let abs = fs::resolve_in_root(&self.root, rel)?;
@@ -314,6 +383,75 @@ mod tests {
         let doc = vault.read("n.md").expect("read");
         assert_eq!(doc.title, "Tiêu đề thật");
         assert_eq!(doc.props.get("status").map(String::as_str), Some("doing"));
+    }
+
+    #[test]
+    fn set_prop_changes_only_one_line() {
+        let (dir, vault) = vault_with(&[(
+            "n.md",
+            "---\nstatus: todo\ntags: [api, spec]\ntitle: Giữ nguyên\n---\n\n# A\n\n- một\n- hai\n",
+        )]);
+        let before = std::fs::read_to_string(dir.path().join("n.md")).expect("read before");
+
+        vault.set_prop("n.md", "status", "doing").expect("set_prop");
+
+        let after = std::fs::read_to_string(dir.path().join("n.md")).expect("read after");
+        assert_eq!(
+            after,
+            "---\nstatus: doing\ntags: [api, spec]\ntitle: Giữ nguyên\n---\n\n# A\n\n- một\n- hai\n",
+            "chỉ được đổi 1 dòng"
+        );
+
+        // Đúng 1 dòng khác nhau
+        let diff: Vec<_> = before
+            .lines()
+            .zip(after.lines())
+            .filter(|(a, b)| a != b)
+            .collect();
+        assert_eq!(diff.len(), 1, "diff = {diff:?}");
+    }
+
+    #[test]
+    fn set_prop_appends_missing_key() {
+        let (_dir, vault) = vault_with(&[("n.md", "---\nstatus: todo\n---\n\nNội dung\n")]);
+        vault
+            .set_prop("n.md", "due", "2026-12-01")
+            .expect("set_prop");
+        let out = vault.read("n.md").expect("read");
+        assert_eq!(out.props.get("status").map(String::as_str), Some("todo"));
+        assert_eq!(out.props.get("due").map(String::as_str), Some("2026-12-01"));
+        assert_eq!(out.body, "Nội dung\n");
+    }
+
+    #[test]
+    fn set_prop_creates_frontmatter_when_missing() {
+        let (_dir, vault) = vault_with(&[("n.md", "# Chỉ có body\n")]);
+        vault.set_prop("n.md", "status", "doing").expect("set_prop");
+        let out = vault.read("n.md").expect("read");
+        assert_eq!(out.props.get("status").map(String::as_str), Some("doing"));
+        assert_eq!(out.body, "# Chỉ có body\n");
+    }
+
+    #[test]
+    fn set_prop_preserves_crlf_and_other_keys() {
+        let (_dir, vault) = vault_with(&[(
+            "n.md",
+            "---\r\nstatus: todo\r\ntags: [a]\r\n---\r\n\r\nBody\r\n",
+        )]);
+        vault.set_prop("n.md", "status", "done").expect("set_prop");
+        let out = std::fs::read_to_string(vault.root().join("n.md")).expect("read");
+        assert_eq!(
+            out,
+            "---\r\nstatus: done\r\ntags: [a]\r\n---\r\n\r\nBody\r\n"
+        );
+    }
+
+    #[test]
+    fn set_prop_rejects_newline_and_bad_key() {
+        let (_dir, vault) = vault_with(&[("n.md", "---\nstatus: todo\n---\n\nx\n")]);
+        assert!(vault.set_prop("n.md", "status", "a\nb").is_err());
+        assert!(vault.set_prop("n.md", "bad:key", "x").is_err());
+        assert!(vault.set_prop("n.md", "", "x").is_err());
     }
 
     #[test]

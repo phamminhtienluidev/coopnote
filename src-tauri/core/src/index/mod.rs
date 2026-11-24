@@ -45,6 +45,33 @@ pub struct SyncStats {
     pub removed: usize,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteRow {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+    pub status: Option<String>,
+    pub props: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub total: usize,
+    pub rows: Vec<NoteRow>,
+}
+
+fn row_to_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteRow> {
+    Ok(NoteRow {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        title: row.get(2)?,
+        status: row.get(3)?,
+        props: Default::default(),
+    })
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteMeta {
@@ -267,6 +294,179 @@ impl Index {
         self.sync(vault)
     }
 
+    /// Cập nhật index cho **một** file (dùng sau khi kéo thẻ / sửa prop).
+    /// Không quét cả vault → phản hồi nhanh trên vault 10k.
+    pub fn sync_one(&mut self, vault: &Vault, rel: &str) -> Result<()> {
+        let abs = vault.root().join(rel);
+        let meta = match std::fs::metadata(&abs) {
+            Ok(m) => m,
+            Err(_) => {
+                // File đã bị xoá → gỡ khỏi index.
+                self.conn
+                    .execute(
+                        "DELETE FROM props WHERE note_id = (SELECT id FROM notes WHERE path = ?1)",
+                        params![rel],
+                    )
+                    .map_err(db_err)?;
+                self.conn
+                    .execute("DELETE FROM notes WHERE path = ?1", params![rel])
+                    .map_err(db_err)?;
+                return Ok(());
+            }
+        };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let size = meta.len() as i64;
+
+        let old: Option<(i64, i64)> = self
+            .conn
+            .query_row(
+                "SELECT mtime, size FROM notes WHERE path = ?1",
+                params![rel],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .ok();
+        if old == Some((mtime, size)) {
+            return Ok(());
+        }
+
+        let doc = vault.read_for_index(rel)?;
+        let tx = self.conn.transaction().map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM props WHERE note_id = (SELECT id FROM notes WHERE path = ?1)",
+            params![rel],
+        )
+        .map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM links WHERE src_id = (SELECT id FROM notes WHERE path = ?1)",
+            params![rel],
+        )
+        .map_err(db_err)?;
+        tx.execute("DELETE FROM notes WHERE path = ?1", params![rel])
+            .map_err(db_err)?;
+        tx.execute(
+            "INSERT INTO notes(id, path, mtime, size, hash, title, status, body)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                doc.id,
+                doc.path,
+                mtime,
+                size,
+                crate::vault::fs::content_hash(doc.body.as_bytes()),
+                doc.title,
+                doc.props.get("status"),
+                doc.body
+            ],
+        )
+        .map_err(db_err)?;
+        for (key, value) in &doc.props {
+            if key == "id" {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO props(note_id, key, value) VALUES (?1, ?2, ?3)",
+                params![doc.id, key, value],
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Một trang dữ liệu cho Table/Kanban. `status = Some(..)` để lọc theo cột.
+    pub fn page(
+        &self,
+        status: Option<&str>,
+        offset: usize,
+        limit: usize,
+        sort: &str,
+    ) -> Result<Page> {
+        let order = match sort {
+            "updated" => "mtime DESC",
+            _ => "title COLLATE NOCASE ASC",
+        };
+
+        let total: i64 = match status {
+            Some(s) => self
+                .conn
+                .query_row(
+                    "SELECT COUNT(*) FROM notes WHERE status = ?1",
+                    params![s],
+                    |row| row.get(0),
+                )
+                .map_err(db_err)?,
+            None => self
+                .conn
+                .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+                .map_err(db_err)?,
+        };
+
+        let sql = match status {
+            Some(_) => format!(
+                "SELECT id, path, title, status FROM notes WHERE status = ?1 ORDER BY {order} LIMIT ?2 OFFSET ?3"
+            ),
+            None => format!(
+                "SELECT id, path, title, status FROM notes ORDER BY {order} LIMIT ?1 OFFSET ?2"
+            ),
+        };
+
+        let mut stmt = self.conn.prepare(&sql).map_err(db_err)?;
+        let mut rows: Vec<NoteRow> = Vec::new();
+
+        {
+            let mapped = match status {
+                Some(s) => stmt.query_map(params![s, limit as i64, offset as i64], row_to_row),
+                None => stmt.query_map(params![limit as i64, offset as i64], row_to_row),
+            }
+            .map_err(db_err)?;
+
+            for row in mapped {
+                rows.push(row.map_err(db_err)?);
+            }
+        }
+
+        // Nạp props cho đúng trang này (1 query, không N+1).
+        if !rows.is_empty() {
+            let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+            let placeholders = vec!["?"; ids.len()].join(",");
+            let sql =
+                format!("SELECT note_id, key, value FROM props WHERE note_id IN ({placeholders})");
+            let mut stmt = self.conn.prepare(&sql).map_err(db_err)?;
+            let mapped = stmt
+                .query_map(rusqlite::params_from_iter(ids.iter()), |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(db_err)?;
+
+            let mut by_id: std::collections::HashMap<
+                String,
+                std::collections::BTreeMap<String, String>,
+            > = std::collections::HashMap::new();
+            for item in mapped {
+                let (id, key, value) = item.map_err(db_err)?;
+                by_id.entry(id).or_default().insert(key, value);
+            }
+            for row in &mut rows {
+                if let Some(props) = by_id.remove(&row.id) {
+                    row.props = props;
+                }
+            }
+        }
+
+        Ok(Page {
+            total: total as usize,
+            rows,
+        })
+    }
+
     /// Toàn bộ cặp (key, value) của một note — dùng cho Table/Kanban (M3).
     pub fn props(&self, note_id: &str) -> Result<Vec<(String, String)>> {
         let mut stmt = self
@@ -383,6 +583,69 @@ mod tests {
         let stats = index.sync(&vault).expect("sync lại");
         assert_eq!(stats.removed, 1);
         assert_eq!(index.note_count().expect("count"), 1);
+    }
+
+    #[test]
+    fn page_paginates_and_filters() {
+        let (_dir, vault) = vault_with(&[
+            ("a.md", "---\nstatus: todo\nassignee: [lan]\n---\n# A\n"),
+            ("b.md", "---\nstatus: todo\n---\n# B\n"),
+            ("c.md", "---\nstatus: doing\n---\n# C\n"),
+            ("d.md", "---\nstatus: done\n---\n# D\n"),
+        ]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let page = index.page(None, 0, 2, "title").expect("page 1");
+        assert_eq!(page.total, 4);
+        assert_eq!(page.rows.len(), 2);
+        assert_eq!(page.rows[0].title, "A");
+        assert_eq!(page.rows[1].title, "B");
+        assert_eq!(
+            page.rows[0].props.get("assignee").map(String::as_str),
+            Some("lan")
+        );
+
+        let page2 = index.page(None, 2, 2, "title").expect("page 2");
+        assert_eq!(page2.rows.len(), 2);
+        assert_eq!(page2.rows[0].title, "C");
+
+        let todo = index.page(Some("todo"), 0, 10, "title").expect("todo");
+        assert_eq!(todo.total, 2);
+        assert!(todo
+            .rows
+            .iter()
+            .all(|r| r.status.as_deref() == Some("todo")));
+    }
+
+    #[test]
+    fn sync_one_updates_single_note() {
+        let (_dir, vault) =
+            vault_with(&[("a.md", "---\nstatus: todo\n---\n# A\n"), ("b.md", "# B\n")]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vault.set_prop("a.md", "status", "done").expect("set_prop");
+        index.sync_one(&vault, "a.md").expect("sync_one");
+
+        let meta = index.note_meta("a.md").expect("q").expect("có");
+        assert_eq!(meta.status.as_deref(), Some("done"));
+
+        // note khác không bị đụng
+        assert!(index.note_meta("b.md").expect("q").is_some());
+    }
+
+    #[test]
+    fn sync_one_removes_deleted_note() {
+        let (_dir, vault) = vault_with(&[("a.md", "# A\n")]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+        assert_eq!(index.note_count().expect("count"), 1);
+
+        fs::remove_file(vault.root().join("a.md")).expect("xoá");
+        index.sync_one(&vault, "a.md").expect("sync_one");
+        assert_eq!(index.note_count().expect("count"), 0);
     }
 
     #[test]

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, LayoutGrid, Moon, PanelLeft, Sun } from "lucide-react";
-import { TopBar } from "./TopBar";
+import { TopBar, type ViewKind } from "./TopBar";
 import { Sidebar } from "@/features/explorer/Sidebar";
 import { DocView, type SaveState } from "@/features/editor/DocView";
 import { CommandPalette, type Command } from "@/features/palette/CommandPalette";
 import { StatusBar } from "@/features/sync/StatusBar";
+import { TableView } from "@/features/table/TableView";
+import { KanbanView } from "@/features/kanban/KanbanView";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
 import { pickVaultDirectory } from "@/lib/dialog";
 import type { EditorChange, NoteDoc, SyncStatus, TreeNode, VaultInfo } from "@/lib/types";
@@ -38,6 +40,9 @@ export function App() {
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [indexNotes, setIndexNotes] = useState<number | null>(null);
+  const [view, setView] = useState<ViewKind>("doc");
+  /** Tăng sau mỗi lần ghi thành công → Table/Kanban nạp lại. */
+  const [dataVersion, setDataVersion] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -136,6 +141,7 @@ export function App() {
       });
       dirty.current = false;
       lastSaveAt.current = Date.now();
+      setDataVersion((v) => v + 1);
       setSaveError(null);
       setSaveState("saved");
       setDoc((current) =>
@@ -329,11 +335,13 @@ export function App() {
           <TopBar
             path={activePath}
             theme={theme}
+            view={view}
+            onChangeView={setView}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {mode === "tauri" && !vault ? (
+          {mode === "tauri" && !vault ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="doc">
                 <h1 style={{ fontSize: 22 }}>Chưa mở thư mục</h1>
                 <p>
@@ -364,8 +372,36 @@ export function App() {
                 loadError={loadError}
                 onChange={handleChange}
               />
-            )}
-          </div>
+            </div>
+          ) : view === "table" ? (
+            <TableView
+              reloadKey={dataVersion}
+              onOpenNote={(path) => {
+                openNote(path);
+                setView("doc");
+              }}
+            />
+          ) : view === "kanban" ? (
+            <KanbanView
+              reloadKey={dataVersion}
+              onChanged={() => setDataVersion((v) => v + 1)}
+              onOpenNote={(path) => {
+                openNote(path);
+                setView("doc");
+              }}
+            />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <DocView
+                doc={doc}
+                loading={loading}
+                saveState={saveState}
+                saveError={saveError}
+                loadError={loadError}
+                onChange={handleChange}
+              />
+            </div>
+          )}
         </main>
 
         <StatusBar status={sync} noteCount={notes.length} indexNotes={indexNotes} />

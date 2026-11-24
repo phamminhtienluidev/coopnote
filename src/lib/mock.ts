@@ -1,4 +1,4 @@
-import type { IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode } from "./types";
+import type { IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
 
 /**
  * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
@@ -197,6 +197,36 @@ export function mockSearch(q: string): SearchHit[] {
       title: d.title,
       snippet: d.body.split("\n").find((l) => l.toLowerCase().includes(query)) ?? "",
     }));
+}
+
+export function mockTablePage(opts: {
+  status?: string | null;
+  offset?: number;
+  limit?: number;
+  sort?: "title" | "updated";
+}): TablePage {
+  const all = Object.values(rawDocs)
+    .map((d) => ({
+      id: d.id,
+      path: d.path,
+      title: d.title,
+      status: (d.props.status as string | undefined) ?? null,
+      props: Object.fromEntries(
+        Object.entries(d.props).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : v]),
+      ),
+    }))
+    .filter((r) => !opts.status || r.status === opts.status)
+    .sort((a, b) => (opts.sort === "updated" ? 0 : a.title.localeCompare(b.title, "vi")));
+
+  const offset = opts.offset ?? 0;
+  const limit = opts.limit ?? 100;
+  return { total: all.length, rows: all.slice(offset, offset + limit) };
+}
+
+export function mockSetProp(path: string, key: string, value: string): Promise<SaveResult> {
+  const doc = Object.values(rawDocs).find((d) => d.path === path);
+  if (doc) doc.props = { ...doc.props, [key]: value };
+  return Promise.resolve({ mtime: Date.now(), hash: "mock" });
 }
 
 export const mockIndexStatus: IndexStatus = {

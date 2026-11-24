@@ -27,7 +27,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 2 | **M1** — editor + watcher + round-trip | 🟡 | `cargo test -p coopnote-core` **30/30**, 2 proptest (200 case), clippy/fmt sạch, autosave 800ms, guard source mode, `docs/M1.md` | ① IME Telex/VNI chưa test với bộ gõ thật ② bảng/callout chưa là node editor ③ chưa đo perf vault 10k ④ chưa click-through app thật |
 | 3 | **M2** — index SQLite + frontmatter | 🟢 | schema notes/props/links, sync incremental (mtime+size), rebuild test, CLI `--index-report`, nối vào `vault_open`/`vault_tree`/watcher; `docs/M2.md` | chỉ còn đo perf vault 10k |
 
-| 4 | **M3** — Table + Kanban | ⬜ | — | toàn bộ (+ bắt buộc virtualize) |
+| 4 | **M3** — Table + Kanban | 🟢 | `set_prop` đổi đúng 1 dòng (test byte), `Index::page/sync_one`, Table virtualized, Kanban dnd + hoàn tác; `docs/M3.md` | đánh đổi: chưa sort trong cột, chưa sửa cell inline, undo 1 bước |
 | 5 | **M4** — Search + backlinks | ⬜ | — | toàn bộ |
 | 6 | **M5** — Git local | ⬜ | — | toàn bộ (gate `git fsck` sau chaos test) |
 | 7 | **M5.5** — Backend auth | ⬜ | spec: `docs/BACKEND.md` | chốt B1 (TS Workers vs Rust axum) rồi code |
@@ -38,7 +38,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 12 | **M8** — Ảnh & đính kèm | ⬜ | — | toàn bộ |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 3/13.** Theo khối lượng ước tính: ~25% (Phase 0 nhỏ, M1 vừa, M2 vừa).
+**Tiến độ theo số mốc: 4/13.** Theo khối lượng ước tính: ~35%.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.
@@ -116,7 +116,7 @@ Xoá index không mất dữ liệu + incremental đúng.
 
 ---
 
-## M3 — Table view + Kanban (Tuần 2 cuối → 3)
+## M3 — Table view + Kanban (Tuần 2 cuối → 3) 🟢 **xong 2026-11-24** (`docs/M3.md`, trừ 3 mục nhỏ)
 
 ### Việc
 `props` → bảng (TanStack Table, virtualized); kéo thẻ Kanban → ghi `status` vào `.md`; sửa cell inline.

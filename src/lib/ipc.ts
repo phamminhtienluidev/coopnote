@@ -1,5 +1,24 @@
-import type { IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode, VaultInfo } from "./types";
-import { mockIndexStatus, mockNote, mockSave, mockSearch, mockSyncStatus, mockVaultTree } from "./mock";
+import type {
+  IndexStatus,
+  NoteDoc,
+  NoteUpdate,
+  SaveResult,
+  SearchHit,
+  SyncStatus,
+  TablePage,
+  TreeNode,
+  VaultInfo,
+} from "./types";
+import {
+  mockIndexStatus,
+  mockNote,
+  mockSave,
+  mockSearch,
+  mockSetProp,
+  mockSyncStatus,
+  mockTablePage,
+  mockVaultTree,
+} from "./mock";
 
 /**
  * Cầu nối duy nhất giữa UI và Rust.
@@ -39,6 +58,29 @@ export const ipc = {
 
   noteSave(path: string, note: NoteUpdate): Promise<SaveResult> {
     return isTauri() ? invoke("note_save", { path, note }) : mockSave(path, note);
+  },
+
+  /** Sửa một prop frontmatter — chỉ đổi đúng dòng đó (Kanban kéo thẻ, Table sửa cell). */
+  noteSetProp(path: string, key: string, value: string): Promise<SaveResult> {
+    return isTauri()
+      ? invoke("note_set_prop", { path, key, value })
+      : mockSetProp(path, key, value);
+  },
+
+  tablePage(opts: {
+    status?: string | null;
+    offset?: number;
+    limit?: number;
+    sort?: "title" | "updated";
+  }): Promise<TablePage> {
+    return isTauri()
+      ? invoke("table_page", {
+          status: opts.status ?? null,
+          offset: opts.offset ?? 0,
+          limit: opts.limit ?? 100,
+          sort: opts.sort ?? "title",
+        })
+      : Promise.resolve(mockTablePage(opts));
   },
 
   indexStatus(): Promise<IndexStatus> {

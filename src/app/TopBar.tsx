@@ -1,13 +1,23 @@
 import { Columns3, FileText, Moon, PanelLeft, Sun, Table2 } from "lucide-react";
 
+export type ViewKind = "doc" | "table" | "kanban";
+
 interface Props {
   path: string | null;
   theme: "light" | "dark";
+  view: ViewKind;
+  onChangeView: (view: ViewKind) => void;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
 }
 
-export function TopBar({ path, theme, onToggleSidebar, onToggleTheme }: Props) {
+const VIEWS: Array<{ id: ViewKind; label: string; icon: typeof FileText }> = [
+  { id: "doc", label: "Tài liệu", icon: FileText },
+  { id: "table", label: "Bảng", icon: Table2 },
+  { id: "kanban", label: "Kanban", icon: Columns3 },
+];
+
+export function TopBar({ path, theme, view, onChangeView, onToggleSidebar, onToggleTheme }: Props) {
   const parts = path ? path.split("/") : [];
 
   return (
@@ -48,30 +58,19 @@ export function TopBar({ path, theme, onToggleSidebar, onToggleTheme }: Props) {
         role="group"
         aria-label="Chế độ xem"
       >
-        <button type="button" className="btn" style={{ height: 26, padding: "0 8px" }} aria-pressed="true">
-          <FileText size={13} aria-hidden="true" />
-          <span className="text-[12px]">Tài liệu</span>
-        </button>
-        <button
-          type="button"
-          className="btn"
-          style={{ height: 26, padding: "0 8px", opacity: 0.45 }}
-          disabled
-          title="Table view — mốc M3"
-        >
-          <Table2 size={13} aria-hidden="true" />
-          <span className="text-[12px]">Bảng</span>
-        </button>
-        <button
-          type="button"
-          className="btn"
-          style={{ height: 26, padding: "0 8px", opacity: 0.45 }}
-          disabled
-          title="Kanban — mốc M3"
-        >
-          <Columns3 size={13} aria-hidden="true" />
-          <span className="text-[12px]">Kanban</span>
-        </button>
+        {VIEWS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className="btn"
+            style={{ height: 26, padding: "0 8px" }}
+            aria-pressed={view === id}
+            onClick={() => onChangeView(id)}
+          >
+            <Icon size={13} aria-hidden="true" />
+            <span className="text-[12px]">{label}</span>
+          </button>
+        ))}
       </div>
 
       <button

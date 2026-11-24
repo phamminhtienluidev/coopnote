@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use coopnote_core::auth::{self, AuthStatus};
 use coopnote_core::error::{AppError, Result};
-use coopnote_core::index::{Index, SyncStats};
+use coopnote_core::index::{Index, Page, SyncStats};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::{
@@ -230,6 +230,54 @@ pub fn note_save(state: State<'_, AppState>, path: String, note: NoteUpdate) -> 
     with_vault(&state, |v| {
         v.save_note(&path, note.frontmatter.as_deref(), &note.body)
     })
+}
+
+/// Sửa một prop (Kanban kéo thẻ, Table sửa cell) — chỉ đổi đúng dòng frontmatter.
+#[tauri::command]
+pub fn note_set_prop(
+    state: State<'_, AppState>,
+    path: String,
+    key: String,
+    value: String,
+) -> Result<SaveResult> {
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+    let result = vault.set_prop(&path, &key, &value)?;
+
+    // Cập nhật index đúng 1 file để Table/Kanban thấy ngay.
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            let _ = index.sync_one(vault, &path);
+        }
+    }
+
+    Ok(result)
+}
+
+/// Dữ liệu Table/Kanban: phân trang + lọc theo status.
+#[tauri::command]
+pub fn table_page(
+    state: State<'_, AppState>,
+    status: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    sort: Option<String>,
+) -> Result<Page> {
+    let guard = state
+        .index
+        .lock()
+        .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
+    let index = guard.as_ref().ok_or(AppError::NoVault)?;
+
+    index.page(
+        status.as_deref(),
+        offset.unwrap_or(0),
+        limit.unwrap_or(100).clamp(1, 500),
+        sort.as_deref().unwrap_or("title"),
+    )
 }
 
 /// Phase 0: quét tuyến tính. M4 thay bằng FTS5 trong index (ADR-006).
