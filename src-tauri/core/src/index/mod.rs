@@ -187,7 +187,7 @@ impl Index {
                     }
                 }
 
-                let doc = match vault.read(rel) {
+                let doc = match vault.read_for_index(rel) {
                     Ok(d) => d,
                     Err(_) => continue, // file đang bị ghi dở / không đọc được → bỏ qua, lần sau
                 };

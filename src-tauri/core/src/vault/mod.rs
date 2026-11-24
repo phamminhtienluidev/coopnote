@@ -25,6 +25,16 @@ pub struct NoteDoc {
     pub updated_at: u64,
 }
 
+/// Dữ liệu tối thiểu để index — KHÔNG chạy comrak (không cần lossless/gaps).
+#[derive(Debug, Clone)]
+pub struct IndexNote {
+    pub id: String,
+    pub path: String,
+    pub title: String,
+    pub props: BTreeMap<String, String>,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveResult {
@@ -101,7 +111,8 @@ impl Vault {
         fs::list_markdown(&self.root)
     }
 
-    pub fn read(&self, rel: &str) -> Result<NoteDoc> {
+    /// Đọc thô + tách frontmatter. Dùng chung cho `read` và `read_for_index`.
+    fn load(&self, rel: &str) -> Result<(PathBuf, String, dialect::ParsedNote, String)> {
         let abs = fs::resolve_in_root(&self.root, rel)?;
         let raw = std::fs::read_to_string(&abs)?;
         let parsed = dialect::parse(&raw);
@@ -109,28 +120,47 @@ impl Vault {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_default();
+        let title = dialect::display_title(&parsed, &stem);
+        Ok((abs, raw, parsed, title))
+    }
 
-        let id = parsed
+    fn note_id(rel: &str, parsed: &dialect::ParsedNote) -> String {
+        parsed
             .frontmatter
             .get("id")
             .filter(|s| !s.trim().is_empty())
             .cloned()
-            // M2 sẽ sinh ULID và ghi lại vào file. Phase 0: id dẫn xuất, không ghi.
-            .unwrap_or_else(|| format!("p:{}", fs::content_hash(rel.as_bytes())));
+            // M2 sẽ sinh ULID và ghi lại. Hiện tại: id dẫn xuất từ path, ổn định.
+            .unwrap_or_else(|| format!("p:{}", fs::content_hash(rel.as_bytes())))
+    }
 
+    /// Đọc note cho UI: đầy đủ guard (lossless + editor_gaps) → tốn comrak.
+    pub fn read(&self, rel: &str) -> Result<NoteDoc> {
+        let (abs, raw, parsed, title) = self.load(rel)?;
         let (frontmatter, _) = crate::markdown::split_frontmatter(&raw);
-        let editor_gaps = crate::markdown::editor_gaps(&parsed.body);
 
         Ok(NoteDoc {
-            id,
+            id: Self::note_id(rel, &parsed),
             path: rel.to_string(),
-            title: dialect::display_title(&parsed, &stem),
-            props: parsed.frontmatter,
-            body: parsed.body,
+            title,
+            body: parsed.body.clone(),
+            props: parsed.frontmatter.clone(),
             frontmatter: frontmatter.map(|s| s.to_string()),
             lossless: crate::markdown::is_lossless(&raw),
-            editor_gaps,
+            editor_gaps: crate::markdown::editor_gaps(&parsed.body),
             updated_at: modified_ms(&abs),
+        })
+    }
+
+    /// Đọc note để index: bỏ toàn bộ bước comrak → nhanh hơn nhiều khi quét 10k file.
+    pub fn read_for_index(&self, rel: &str) -> Result<IndexNote> {
+        let (_abs, _raw, parsed, title) = self.load(rel)?;
+        Ok(IndexNote {
+            id: Self::note_id(rel, &parsed),
+            path: rel.to_string(),
+            title,
+            props: parsed.frontmatter,
+            body: parsed.body,
         })
     }
 
@@ -284,6 +314,23 @@ mod tests {
         let doc = vault.read("n.md").expect("read");
         assert_eq!(doc.title, "Tiêu đề thật");
         assert_eq!(doc.props.get("status").map(String::as_str), Some("doing"));
+    }
+
+    #[test]
+    fn read_for_index_matches_read_without_guard() {
+        let (_dir, vault) = vault_with(&[(
+            "n.md",
+            "---\nid: 01ABC\nstatus: doing\ntags: [a, b]\n---\n# Tiêu đề\n\nNội dung\n",
+        )]);
+
+        let full = vault.read("n.md").expect("read");
+        let lite = vault.read_for_index("n.md").expect("read_for_index");
+
+        assert_eq!(lite.id, full.id);
+        assert_eq!(lite.title, full.title);
+        assert_eq!(lite.body, full.body);
+        assert_eq!(lite.props, full.props);
+        assert_eq!(lite.id, "01ABC");
     }
 
     #[test]
