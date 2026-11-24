@@ -156,7 +156,7 @@ và UI có thể thay mà lõi không đổi. Mọi test nghiệp vụ dùng `ca
   .vault/views/*.json             ← cấu hình Table/Kanban (COMMIT, để team share)
   .git/
 
-%APPDATA%/coopnote/vaults/<hash-of-abs-path>/
+%APPDATA%/app.coopnote.desktop/vaults/<hash-of-abs-path>/
   index.sqlite                    ← metadata + props + links + FTS5
   cache/thumbs/
 ```

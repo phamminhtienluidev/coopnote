@@ -6,6 +6,7 @@
 use crate::error::{AppError, Result};
 use crate::vault::Vault;
 use rusqlite::{params, Connection};
+use serde::Serialize;
 use std::path::Path;
 
 const SCHEMA: &str = r#"
@@ -35,7 +36,8 @@ CREATE TABLE IF NOT EXISTS links(
 CREATE INDEX IF NOT EXISTS idx_links_dst ON links(dst_id);
 "#;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncStats {
     pub scanned: usize,
     pub added: usize,
@@ -43,7 +45,8 @@ pub struct SyncStats {
     pub removed: usize,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NoteMeta {
     pub id: String,
     pub path: String,
@@ -85,6 +88,19 @@ impl Index {
             .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
             .map_err(db_err)?;
         Ok(n as usize)
+    }
+
+    /// Toàn bộ path đã index, sắp xếp — dùng để dựng cây file không cần quét đĩa.
+    pub fn paths(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path FROM notes ORDER BY path")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(db_err)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db_err)
     }
 
     pub fn note_meta(&self, path: &str) -> Result<Option<NoteMeta>> {

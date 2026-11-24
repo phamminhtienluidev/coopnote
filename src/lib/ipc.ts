@@ -1,5 +1,5 @@
-import type { NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode, VaultInfo } from "./types";
-import { mockNote, mockSave, mockSearch, mockSyncStatus, mockVaultTree } from "./mock";
+import type { IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode, VaultInfo } from "./types";
+import { mockIndexStatus, mockNote, mockSave, mockSearch, mockSyncStatus, mockVaultTree } from "./mock";
 
 /**
  * Cầu nối duy nhất giữa UI và Rust.
@@ -39,6 +39,10 @@ export const ipc = {
 
   noteSave(path: string, note: NoteUpdate): Promise<SaveResult> {
     return isTauri() ? invoke("note_save", { path, note }) : mockSave(path, note);
+  },
+
+  indexStatus(): Promise<IndexStatus> {
+    return isTauri() ? invoke("index_status") : Promise.resolve(mockIndexStatus);
   },
 
   /** Guard ADR-010: kiểm tra file có round-trip sạch qua dialect không. */

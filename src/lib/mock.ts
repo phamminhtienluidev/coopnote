@@ -1,4 +1,4 @@
-import type { NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode } from "./types";
+import type { IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TreeNode } from "./types";
 
 /**
  * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
@@ -198,6 +198,12 @@ export function mockSearch(q: string): SearchHit[] {
       snippet: d.body.split("\n").find((l) => l.toLowerCase().includes(query)) ?? "",
     }));
 }
+
+export const mockIndexStatus: IndexStatus = {
+  notes: 7,
+  dbPath: "%APPDATA%/coopnote/vaults/mock/index.sqlite",
+  ready: true,
+};
 
 export const mockSyncStatus: SyncStatus = {
   state: "local",

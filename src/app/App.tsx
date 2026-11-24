@@ -36,6 +36,8 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [vault, setVault] = useState<VaultInfo | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [indexNotes, setIndexNotes] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -60,6 +62,17 @@ export function App() {
     const t = await ipc.vaultTree();
     setTree(t);
     setActivePath(collectNotes(t)[0]?.path ?? null);
+    setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+  }, []);
+
+  /** Cây file lấy từ index (rẻ) — gọi sau mỗi lần watcher báo đổi. */
+  const refreshTree = useCallback(async () => {
+    try {
+      const t = await ipc.vaultTree();
+      setTree(t);
+    } catch {
+      /* vault đang đóng hoặc index chưa sẵn sàng */
+    }
   }, []);
 
   const openVault = useCallback(async () => {
@@ -96,6 +109,7 @@ export function App() {
         setTree(t);
         const first = collectNotes(t)[0];
         if (first) setActivePath(first.path);
+        setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
       }
     })();
     return () => {
@@ -167,11 +181,17 @@ export function App() {
     void (async () => {
       try {
         const d = await ipc.noteRead(activePath);
-        if (!cancelled) {
-          setDoc(d);
-          setSaveState("idle");
-          setSaveError(null);
-        }
+        if (cancelled) return;
+        setDoc(d);
+        setLoadError(null);
+        setSaveState("idle");
+        setSaveError(null);
+      } catch {
+        if (cancelled) return;
+        // File có thể vừa bị xoá hoặc đổi tên bên ngoài.
+        setDoc(null);
+        setLoadError(`Không đọc được "${activePath}". File có thể đã bị xoá hoặc đổi tên.`);
+        void refreshTree();
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -179,7 +199,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activePath]);
+  }, [activePath, refreshTree]);
 
   // Thay đổi từ bên ngoài (Notepad, Obsidian, git pull…).
   useEffect(() => {
@@ -195,11 +215,21 @@ export function App() {
       }
 
       void (async () => {
-        const fresh = await ipc.noteRead(current.path);
-        if (fresh) setDoc(fresh);
+        try {
+          const fresh = await ipc.noteRead(current.path);
+          if (fresh) {
+            setDoc(fresh);
+            setLoadError(null);
+          }
+        } catch {
+          setDoc(null);
+          setLoadError(`File "${current.path}" vừa bị xoá hoặc đổi tên.`);
+        }
+        await refreshTree();
+        setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
       })();
     });
-  }, []);
+  }, [refreshTree]);
 
   // Đóng app / mất focus: không để mất chữ đang chờ ghi.
   useEffect(() => {
@@ -331,13 +361,14 @@ export function App() {
                 loading={loading}
                 saveState={saveState}
                 saveError={saveError}
+                loadError={loadError}
                 onChange={handleChange}
               />
             )}
           </div>
         </main>
 
-        <StatusBar status={sync} noteCount={notes.length} />
+        <StatusBar status={sync} noteCount={notes.length} indexNotes={indexNotes} />
       </div>
 
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />

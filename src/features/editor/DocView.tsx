@@ -73,10 +73,12 @@ interface Props {
   loading: boolean;
   saveState: SaveState;
   saveError: string | null;
+  /** Lỗi khi nạp file (file bị xoá/đổi tên bên ngoài). */
+  loadError?: string | null;
   onChange: (change: EditorChange) => void;
 }
 
-export function DocView({ doc, loading, saveState, saveError, onChange }: Props) {
+export function DocView({ doc, loading, saveState, saveError, loadError, onChange }: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
   // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
   const [mode, setMode] = useState<"edit" | "source">("edit");
@@ -102,9 +104,17 @@ export function DocView({ doc, loading, saveState, saveError, onChange }: Props)
 
   if (!doc) {
     return (
-      <div className="doc" style={{ color: "var(--muted-fg)" }}>
-        <h1 style={{ fontSize: 20 }}>Chưa chọn ghi chú</h1>
-        <p>Chọn một file ở cột trái, hoặc nhấn Ctrl K để mở nhanh.</p>
+      <div className="doc">
+        <h1 style={{ fontSize: 20 }}>{loadError ? "Không mở được ghi chú" : "Chưa chọn ghi chú"}</h1>
+        {loadError ? (
+          <div className="callout" data-tone="danger" role="alert">
+            <span>{loadError}</span>
+          </div>
+        ) : (
+          <p style={{ color: "var(--muted-fg)" }}>
+            Chọn một file ở cột trái, hoặc nhấn Ctrl K để mở nhanh.
+          </p>
+        )}
       </div>
     );
   }

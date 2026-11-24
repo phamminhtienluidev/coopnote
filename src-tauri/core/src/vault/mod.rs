@@ -160,12 +160,18 @@ impl Vault {
     }
 
     pub fn tree(&self) -> Result<Vec<TreeNode>> {
-        let mut trie = Trie::default();
-        for rel in self.notes()? {
-            trie.insert(&rel);
-        }
-        Ok(trie.into_nodes(""))
+        Ok(tree_from_paths(self.notes()?))
     }
+}
+
+/// Dựng cây thư mục từ danh sách path tương đối.
+/// Tách khỏi `Vault` để tầng index dùng lại mà không phải quét đĩa lần nữa.
+pub fn tree_from_paths(paths: Vec<String>) -> Vec<TreeNode> {
+    let mut trie = Trie::default();
+    for rel in paths {
+        trie.insert(&rel);
+    }
+    trie.into_nodes("")
 }
 
 fn modified_ms(path: &Path) -> u64 {

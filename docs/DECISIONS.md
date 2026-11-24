@@ -42,7 +42,7 @@ Mỗi mục: bối cảnh → quyết định → hệ quả. Đổi quyết đ�
 
 **Trạng thái:** Đã chốt
 
-**Quyết định:** `index.sqlite`, cache ảnh, token đặt ở `%APPDATA%/coopnote/vaults/<hash>/`.
+**Quyết định:** `index.sqlite`, cache ảnh, token đặt ở `%APPDATA%/app.coopnote.desktop/vaults/<hash>/`.
 
 **Lý do:** DB binary trong repo → diff rác mỗi lần ghi, conflict không thể resolve, phình repo.
 

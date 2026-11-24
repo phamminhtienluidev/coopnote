@@ -29,3 +29,7 @@ Thumbs.db
 .app-stderr.log
 .vite-dev.log
 
+
+# CLI scratch
+/.tmp/
+

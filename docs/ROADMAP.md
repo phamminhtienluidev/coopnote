@@ -25,7 +25,8 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 |---|---|---|---|---|
 | 1 | **Phase 0** — hạ tầng test | 🟢 (local) | scaffold 2 crate, fixtures 23 note, `.github/workflows/ci.yml`, app smoke, `docs/PHASE-0.md` | **CI chưa từng chạy** (repo chưa push GitHub) → gate "3 OS xanh" chưa xác nhận |
 | 2 | **M1** — editor + watcher + round-trip | 🟡 | `cargo test -p coopnote-core` **30/30**, 2 proptest (200 case), clippy/fmt sạch, autosave 800ms, guard source mode, `docs/M1.md` | ① IME Telex/VNI chưa test với bộ gõ thật ② bảng/callout chưa là node editor ③ chưa đo perf vault 10k ④ chưa click-through app thật |
-| 3 | **M2** — index SQLite + frontmatter | ⬜ | — | toàn bộ |
+| 3 | **M2** — index SQLite + frontmatter | 🟢 | schema notes/props/links, sync incremental (mtime+size), rebuild test, CLI `--index-report`, nối vào `vault_open`/`vault_tree`/watcher; `docs/M2.md` | chỉ còn đo perf vault 10k |
+
 | 4 | **M3** — Table + Kanban | ⬜ | — | toàn bộ (+ bắt buộc virtualize) |
 | 5 | **M4** — Search + backlinks | ⬜ | — | toàn bộ |
 | 6 | **M5** — Git local | ⬜ | — | toàn bộ (gate `git fsck` sau chaos test) |
@@ -37,7 +38,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 12 | **M8** — Ảnh & đính kèm | ⬜ | — | toàn bộ |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 2/13.** Theo khối lượng ước tính: ~15% (Phase 0 nhỏ, M1 vừa).
+**Tiến độ theo số mốc: 3/13.** Theo khối lượng ước tính: ~25% (Phase 0 nhỏ, M1 vừa, M2 vừa).
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.
@@ -92,7 +93,7 @@ Round-trip idempotent + không mất dữ liệu khi ghi lỗi. Sai round-trip �
 
 ---
 
-## M2 — Index SQLite + frontmatter (Tuần 2, đầu)
+## M2 — Index SQLite + frontmatter (Tuần 2, đầu) 🟢 **xong 2026-11-24** (`docs/M2.md`)
 
 ### Việc
 Parse frontmatter → `notes` + `props` (EAV) + `hash`/`mtime`. Index ở `%APPDATA%`. Re-index incremental.

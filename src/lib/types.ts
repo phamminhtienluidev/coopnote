@@ -36,6 +36,12 @@ export interface NoteDoc {
 /** Editor gửi HTML (rẻ) — chỉ chuyển sang markdown một lần khi thực sự lưu. */
 export type EditorChange = { kind: "html"; value: string } | { kind: "md"; value: string };
 
+export interface IndexStatus {
+  notes: number;
+  dbPath: string;
+  ready: boolean;
+}
+
 export interface NoteUpdate {
   frontmatter: string | null;
   body: string;

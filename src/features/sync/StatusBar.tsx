@@ -36,7 +36,15 @@ const TONE: Record<SyncStatus["state"], string> = {
   conflict: "var(--destructive)",
 };
 
-export function StatusBar({ status, noteCount }: { status: SyncStatus | null; noteCount: number }) {
+export function StatusBar({
+  status,
+  noteCount,
+  indexNotes,
+}: {
+  status: SyncStatus | null;
+  noteCount: number;
+  indexNotes: number | null;
+}) {
   const state = status?.state ?? "local";
   return (
     <footer className="statusbar" role="contentinfo">
@@ -49,7 +57,7 @@ export function StatusBar({ status, noteCount }: { status: SyncStatus | null; no
 
       <span className="ml-auto flex items-center gap-3">
         <span>{noteCount} note</span>
-        <span>index: local</span>
+        <span>index: {indexNotes ?? "…"}</span>
         <span className="hidden sm:inline">Ctrl K</span>
       </span>
     </footer>
