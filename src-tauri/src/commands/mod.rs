@@ -436,7 +436,7 @@ pub fn auth_register(
     password: String,
     display_name: Option<String>,
 ) -> Result<AuthStateDto> {
-    let mut auth = lock_auth(&state)?;
+    let auth = lock_auth(&state)?;
     let api = require_api(&auth)?;
     api.register(&email, &password, display_name.as_deref())?;
     Ok(auth_dto(&auth))
