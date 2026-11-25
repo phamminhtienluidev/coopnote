@@ -252,9 +252,10 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let handle = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            let mut buf = [0u8; 8192];
-            let read = stream.read(&mut buf).unwrap_or(0);
-            let request = String::from_utf8_lossy(&buf[..read]).to_string();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .expect("timeout");
+            let request = read_full_request(&mut stream);
             let response = format!(
                 "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
@@ -263,6 +264,53 @@ mod tests {
             request
         });
         (format!("http://{addr}"), handle)
+    }
+
+    /// Đọc hết header + body theo content-length. Một lần `read()` không đủ:
+    /// Windows loopback hay tách header và body thành 2 gói.
+    fn read_full_request(stream: &mut std::net::TcpStream) -> String {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut chunk = [0u8; 2048];
+
+        let header_end = loop {
+            let read = stream.read(&mut chunk).unwrap_or(0);
+            if read == 0 {
+                break None;
+            }
+            buf.extend_from_slice(&chunk[..read]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break Some(pos + 4);
+            }
+            if buf.len() > 64 * 1024 {
+                break None;
+            }
+        };
+
+        let Some(start) = header_end else {
+            return String::from_utf8_lossy(&buf).to_string();
+        };
+
+        let content_length = String::from_utf8_lossy(&buf[..start])
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                if name.eq_ignore_ascii_case("content-length") {
+                    value.trim().parse::<usize>().ok()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0);
+
+        while buf.len() < start + content_length {
+            let read = stream.read(&mut chunk).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..read]);
+        }
+
+        String::from_utf8_lossy(&buf).to_string()
     }
 
     #[test]
