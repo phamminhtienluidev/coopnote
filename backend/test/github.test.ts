@@ -146,31 +146,53 @@ describe("GitHub App — tạo repo và mint token", () => {
     expect(((await res.json()) as { error: string }).error).toBe("github_not_connected");
   });
 
-  it("owner tạo repo private; tạo lần 2 bị 409", async () => {
+  it("user account: không tạo tự động được, trả createUrl + tên gợi ý", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId); // account_type = User
+
+    const res = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as {
+      error: string;
+      suggestedName: string;
+      createUrl: string;
+    };
+    expect(body.error).toBe("manual_repo_required");
+    expect(body.createUrl).toContain("https://github.com/new?name=");
+    expect(body.suggestedName.startsWith("coopnote-")).toBe(true);
+  });
+
+  it("bind repo owner đã tạo tay; gắn lần 2 bị 409", async () => {
     const owner = await signup("owner@example.com");
     const teamId = await createTeam(owner);
     await connectInstallation(teamId);
 
     stubGithub((url) => {
       if (url.endsWith("/access_tokens")) {
-        return jsonResponse({ token: "ghs_test", expires_at: "2026-11-25T13:00:00Z" });
+        return jsonResponse({ token: "ghs_read", expires_at: "2026-11-25T13:00:00Z" });
       }
-      if (url.endsWith("/user/repos")) {
+      if (url.endsWith("/repos/phamminhtienluidev/coopnote-smoke-test")) {
         return jsonResponse({
-          full_name: "phamminhtienluidev/coopnote-nhom-test-ab12cd",
+          full_name: "phamminhtienluidev/coopnote-smoke-test",
           default_branch: "main",
           private: true,
-          clone_url: "https://github.com/phamminhtienluidev/x.git",
-          html_url: "https://github.com/phamminhtienluidev/x",
-        }, 201);
+          clone_url: "https://github.com/phamminhtienluidev/coopnote-smoke-test.git",
+          html_url: "https://github.com/phamminhtienluidev/coopnote-smoke-test",
+        });
       }
-      return jsonResponse({ message: "unexpected" }, 500);
+      return jsonResponse({ message: "not found" }, 404);
     });
 
-    const created = await post(`/teams/${teamId}/repo`, {}, owner.access);
-    expect(created.status).toBe(201);
-    const createdBody = (await created.json()) as { repo: { fullName: string } };
-    expect(createdBody.repo.fullName).toContain("coopnote-nhom-test");
+    const bound = await post(
+      `/teams/${teamId}/repo`,
+      { fullName: "phamminhtienluidev/coopnote-smoke-test" },
+      owner.access,
+    );
+    expect(bound.status).toBe(201);
+    const boundBody = (await bound.json()) as { repo: { fullName: string; defaultBranch: string } };
+    expect(boundBody.repo.fullName).toBe("phamminhtienluidev/coopnote-smoke-test");
+    expect(boundBody.repo.defaultBranch).toBe("main");
 
     const row = await env.DB.prepare("SELECT full_name, team_id FROM repos").first<{
       full_name: string;
@@ -178,8 +200,62 @@ describe("GitHub App — tạo repo và mint token", () => {
     }>();
     expect(row?.team_id).toBe(teamId);
 
-    const again = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    const again = await post(
+      `/teams/${teamId}/repo`,
+      { fullName: "phamminhtienluidev/coopnote-smoke-test" },
+      owner.access,
+    );
     expect(again.status).toBe(409);
+  });
+
+  it("bind repo không nằm trong installation → 400", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId);
+
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_read", expires_at: "2026-11-25T13:00:00Z" });
+      }
+      return jsonResponse({ message: "Not Found" }, 404);
+    });
+
+    const res = await post(
+      `/teams/${teamId}/repo`,
+      { fullName: "ai-do/repo-la" },
+      owner.access,
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("repo_not_found");
+  });
+
+  it("organization: tạo repo tự động vẫn chạy", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await env.DB.prepare(
+      `INSERT INTO github_installations (installation_id, account_login, account_type, team_id, created_at)
+       VALUES ('123', 'my-org', 'Organization', ?, 1700000000)`,
+    ).bind(teamId).run();
+
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_test", expires_at: "2026-11-25T13:00:00Z" });
+      }
+      if (url.endsWith("/orgs/my-org/repos")) {
+        return jsonResponse({
+          full_name: "my-org/coopnote-nhom-test-ab12cd",
+          default_branch: "main",
+          private: true,
+          clone_url: "https://github.com/my-org/x.git",
+          html_url: "https://github.com/my-org/x",
+        }, 201);
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
+    const created = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    expect(created.status).toBe(201);
+    expect(((await created.json()) as { repo: { fullName: string } }).repo.fullName).toContain("my-org/");
   });
 
   it("editor không tạo được repo", async () => {

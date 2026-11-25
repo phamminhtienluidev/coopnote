@@ -3,6 +3,7 @@ import { nowSec, type AppEnv } from "../env";
 import {
   createRepo,
   getInstallation,
+  getRepo,
   mintRepoToken,
   repoNameFrom,
   signInstallState,
@@ -120,7 +121,15 @@ github.get("/teams/:id/repo", requireAuth, async (c) => {
   return c.json({ repo: repo ? repoDto(repo) : null });
 });
 
-/** POST /teams/:id/repo — owner tạo repo private trên GitHub cho team. */
+/**
+ * POST /teams/:id/repo — gắn repo của team.
+ *
+ * GitHub KHÔNG cho installation token tạo repo trong **user account** (403 "Rate Limit
+ * Exceeded" dù còn quota — đã test thật 2026-11-25). Vì vậy:
+ * - `{ fullName }` → verify repo tồn tại + nằm trong installation rồi bind.
+ * - không có `fullName` + account Organization → tạo tự động.
+ * - không có `fullName` + account User → trả `manual_repo_required` kèm `createUrl`.
+ */
 github.post("/teams/:id/repo", requireAuth, async (c) => {
   const teamId = c.req.param("id");
   const self = await membership(c.env, teamId, c.get("userId"));
@@ -148,30 +157,56 @@ github.post("/teams/:id/repo", requireAuth, async (c) => {
     .first<{ name: string }>();
   if (!team) return c.json({ error: "not_found" }, 404);
 
-  const created = await createRepo(
-    c.env,
-    installation.installation_id,
-    { login: installation.account_login, type: installation.account_type },
-    repoNameFrom(team.name),
-    `Ghi chú của team "${team.name}" (coopnote)`,
-  );
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const requested = typeof body["fullName"] === "string" ? body["fullName"].trim() : "";
+  const suggestedName = repoNameFrom(team.name);
+
+  let repo: { full_name: string; default_branch: string; clone_url?: string; html_url?: string };
+
+  if (requested) {
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(requested)) {
+      return c.json({ error: "invalid_repo_name" }, 400);
+    }
+    try {
+      repo = await getRepo(c.env, installation.installation_id, requested);
+    } catch {
+      return c.json({ error: "repo_not_found" }, 400);
+    }
+  } else if (installation.account_type !== "Organization") {
+    return c.json(
+      {
+        error: "manual_repo_required",
+        suggestedName,
+        createUrl: `https://github.com/new?name=${encodeURIComponent(suggestedName)}&visibility=private`,
+      },
+      400,
+    );
+  } else {
+    repo = await createRepo(
+      c.env,
+      installation.installation_id,
+      { login: installation.account_login, type: installation.account_type },
+      suggestedName,
+      `Ghi chú của team "${team.name}" (coopnote)`,
+    );
+  }
 
   const repoId = newId();
   await c.env.DB.prepare(
     `INSERT INTO repos (id, team_id, installation_id, full_name, default_branch, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
   )
-    .bind(repoId, teamId, installation.installation_id, created.full_name, created.default_branch, nowSec())
+    .bind(repoId, teamId, installation.installation_id, repo.full_name, repo.default_branch, nowSec())
     .run();
 
   return c.json(
     {
       repo: {
         id: repoId,
-        fullName: created.full_name,
-        defaultBranch: created.default_branch,
-        cloneUrl: created.clone_url,
-        htmlUrl: created.html_url,
+        fullName: repo.full_name,
+        defaultBranch: repo.default_branch,
+        cloneUrl: repo.clone_url,
+        htmlUrl: repo.html_url,
       },
     },
     201,

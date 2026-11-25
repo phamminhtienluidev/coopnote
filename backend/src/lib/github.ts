@@ -142,6 +142,24 @@ export async function createRepo(
   });
 }
 
+/** Đọc repo bằng installation token (chỉ thành công nếu repo nằm trong installation). */
+export async function getRepo(
+  env: Env,
+  installationId: string,
+  fullName: string,
+): Promise<CreatedRepo> {
+  const repoName = fullName.split("/")[1] ?? fullName;
+  const { token } = await githubFetch<MintedToken>(
+    `/app/installations/${installationId}/access_tokens`,
+    {
+      method: "POST",
+      token: await appJwt(env),
+      body: { repositories: [repoName], permissions: { contents: "read", metadata: "read" } },
+    },
+  );
+  return githubFetch<CreatedRepo>(`/repos/${fullName}`, { token });
+}
+
 /** Ký state cho luồng install (10 phút) — chống gắn installation lạ vào team. */
 export async function signInstallState(secret: string, teamId: string): Promise<string> {
   const now = nowSec();
