@@ -366,7 +366,7 @@ impl GitRepo {
         Ok(())
     }
 
-    /// Kết thúc merge: tạo merge commit từ index đã sạch xung đột.
+    /// Kết thúc merge sau khi người dùng giải quyết xong xung đột.
     pub fn finish_merge(&self, message: &str) -> Result<String> {
         let repo = self.raw();
         if repo.index().map_err(git_err)?.has_conflicts() {
@@ -375,12 +375,6 @@ impl GitRepo {
             ));
         }
 
-        let head = repo
-            .head()
-            .map_err(git_err)?
-            .peel_to_commit()
-            .map_err(git_err)?;
-
         // MERGE_HEAD là file (không phải ref) — đọc trực tiếp, không cần &mut Repository.
         let merge_head_path = repo.path().join("MERGE_HEAD");
         let text = std::fs::read_to_string(&merge_head_path).map_err(|_| {
@@ -388,6 +382,21 @@ impl GitRepo {
         })?;
         let theirs_id = Oid::from_str(text.lines().next().unwrap_or("").trim())
             .map_err(|_| AppError::Unsupported("MERGE_HEAD không hợp lệ".into()))?;
+
+        self.commit_merge(message, theirs_id)
+    }
+
+    /// Tạo merge commit từ index hiện tại, parent thứ hai là `theirs_id`.
+    ///
+    /// Dùng cho cả merge sạch (libgit2 không ghi MERGE_HEAD) và merge sau khi
+    /// người dùng giải quyết xung đột (đọc MERGE_HEAD rồi gọi đây).
+    fn commit_merge(&self, message: &str, theirs_id: Oid) -> Result<String> {
+        let repo = self.raw();
+        let head = repo
+            .head()
+            .map_err(git_err)?
+            .peel_to_commit()
+            .map_err(git_err)?;
         let theirs = repo.find_commit(theirs_id).map_err(git_err)?;
 
         let mut index = repo.index().map_err(git_err)?;
@@ -462,6 +471,13 @@ mod tests {
         write(&seed, "shared.md", "# Gốc\n");
         repo.commit_all("gốc").expect("commit").expect("có");
         repo.push(None).expect("push đầu");
+
+        // Bare repo mới init có HEAD trỏ refs/heads/master; đảm bảo trỏ đúng branch
+        // vừa push để clone không báo "remote HEAD refers to nonexistent ref".
+        let branch = repo.current_branch().expect("branch");
+        let bare = git2::Repository::open_bare(&origin).expect("open bare");
+        bare.set_head(&format!("refs/heads/{branch}"))
+            .expect("set head");
 
         let a = root.path().join("a");
         let b = root.path().join("b");
