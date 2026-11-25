@@ -12,6 +12,14 @@ pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf> {
     if rel_path.is_absolute() {
         return Err(AppError::InvalidPath(rel.to_string()));
     }
+
+    // `C:/Windows/system32` KHÔNG phải absolute path trên Unix (nó chỉ là file tên "C:")
+    // nên phải chặn riêng tiền tố ổ đĩa trên mọi nền tảng.
+    let bytes = rel.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(AppError::InvalidPath(rel.to_string()));
+    }
+
     for comp in rel_path.components() {
         match comp {
             Component::Normal(_) | Component::CurDir => {}
@@ -118,8 +126,13 @@ mod tests {
         let root = Path::new("C:/vault");
         assert!(resolve_in_root(root, "../etc/passwd").is_err());
         assert!(resolve_in_root(root, "notes/../../secret.md").is_err());
+        // Tiền tố ổ đĩa Windows phải bị chặn trên MỌI nền tảng (trên Unix nó không
+        // phải absolute path, chỉ là file tên "C:").
         assert!(resolve_in_root(root, "C:/Windows/system32").is_err());
+        assert!(resolve_in_root(root, "d:\\Windows\\system32").is_err());
         assert!(resolve_in_root(root, "notes/ok.md").is_ok());
+        // Tên file có dấu hai chấm không phải ở vị trí 1 vẫn hợp lệ.
+        assert!(resolve_in_root(root, "notes/giờ: 10h.md").is_ok());
     }
 
     #[test]

@@ -60,6 +60,19 @@ impl VaultWatcher {
     }
 }
 
+/// Đường dẫn tuyệt đối → tương đối so với root.
+///
+/// macOS trả `/private/var/...` cho FSEvents trong khi root có thể là `/var/...`
+/// (symlink). Vì vậy nếu `strip_prefix` thất bại thì canonicalize cả hai rồi thử lại.
+fn rel_to_root(path: &Path, root: &Path) -> Option<std::path::PathBuf> {
+    if let Ok(rel) = path.strip_prefix(root) {
+        return Some(rel.to_path_buf());
+    }
+    let cpath = path.canonicalize().ok()?;
+    let croot = root.canonicalize().ok()?;
+    cpath.strip_prefix(&croot).ok().map(Path::to_path_buf)
+}
+
 /// Chỉ quan tâm file `.md`, bỏ thư mục ẩn và thư mục build.
 fn relevant(path: &Path, root: &Path) -> Option<String> {
     if !path.is_file() {
@@ -70,7 +83,7 @@ fn relevant(path: &Path, root: &Path) -> Option<String> {
         return None;
     }
 
-    let rel = path.strip_prefix(root).ok()?;
+    let rel = rel_to_root(path, root)?;
     for component in rel.components() {
         let part = component.as_os_str().to_string_lossy();
         if part.starts_with('.') || matches!(part.as_ref(), "node_modules" | "target" | "dist") {
@@ -83,9 +96,7 @@ fn relevant(path: &Path, root: &Path) -> Option<String> {
 
 /// Đường dẫn tuyệt đối → tương đối (dùng cho payload sự kiện).
 pub fn to_rel(path: &Path, root: &Path) -> Option<String> {
-    path.strip_prefix(root)
-        .ok()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
+    rel_to_root(path, root).map(|p| p.to_string_lossy().replace('\\', "/"))
 }
 
 #[cfg(test)]
@@ -110,10 +121,40 @@ mod tests {
         let mut watcher = VaultWatcher::start(dir.path()).expect("start watcher");
         let rx = watcher.take_events().expect("events");
 
-        fs::write(dir.path().join("moi.md"), "# Mới\n").expect("write");
+        // FSEvents trên macOS có độ trễ khởi động và gộp event → ghi lặp lại
+        // cho tới khi thấy, thay vì tin vào một lần ghi duy nhất.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            fs::write(dir.path().join("moi.md"), "# Mới\n").expect("write");
+            if let Some(events) = wait_for_event(&rx, Duration::from_secs(1)) {
+                if events.iter().any(|p| p == "moi.md") {
+                    return;
+                }
+            }
+        }
+        panic!("không thấy event cho moi.md trong 15s");
+    }
 
-        let events = wait_for_event(&rx, Duration::from_secs(5)).expect("phải có event");
-        assert!(events.iter().any(|p| p == "moi.md"), "events = {events:?}");
+    /// macOS: root có thể là symlink (`/var` → `/private/var`) trong khi event báo
+    /// đường dẫn thật. Trước đây `strip_prefix` fail nên watcher im lặng mãi.
+    #[cfg(unix)]
+    #[test]
+    fn resolves_event_path_when_root_is_symlink() {
+        let real = tempfile::tempdir().expect("tempdir");
+        let link_parent = tempfile::tempdir().expect("tempdir link");
+        let link = link_parent.path().join("vault-link");
+        std::os::unix::fs::symlink(real.path(), &link).expect("symlink");
+        fs::write(real.path().join("a.md"), "a").expect("write");
+
+        let event_path = real
+            .path()
+            .canonicalize()
+            .expect("canonicalize")
+            .join("a.md");
+        assert_eq!(
+            rel_to_root(&event_path, &link).as_deref(),
+            Some(Path::new("a.md"))
+        );
     }
 
     #[test]
