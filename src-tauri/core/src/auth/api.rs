@@ -96,6 +96,32 @@ pub struct InvitePreview {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RepoInfo {
+    pub id: String,
+    pub full_name: String,
+    pub default_branch: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSetup {
+    pub role: String,
+    pub github_connected: bool,
+    pub account_login: Option<String>,
+    pub account_type: Option<String>,
+    pub install_url: Option<String>,
+    pub repo: Option<RepoInfo>,
+    pub suggested_name: String,
+    pub create_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct RepoResult {
+    repo: RepoInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PendingInvite {
     pub id: String,
     pub email: String,
@@ -312,6 +338,28 @@ impl AuthApi {
     pub fn invite_preview(&self, access: &str, token: &str) -> Result<InvitePreview> {
         let (status, text) = self.get(&format!("/invites/{token}"), Some(access))?;
         parse(status, &text)
+    }
+
+    pub fn repo_setup(&self, access: &str, team_id: &str) -> Result<RepoSetup> {
+        let (status, text) = self.get(&format!("/teams/{team_id}/repo/setup"), Some(access))?;
+        parse(status, &text)
+    }
+
+    /// Gắn repo của team. `full_name = None` → server tự dò repo vừa tạo theo tên gợi ý
+    /// (user account) hoặc tự tạo (organization).
+    pub fn set_team_repo(
+        &self,
+        access: &str,
+        team_id: &str,
+        full_name: Option<&str>,
+    ) -> Result<RepoInfo> {
+        let body = match full_name {
+            Some(name) => serde_json::json!({ "fullName": name }),
+            None => serde_json::json!({}),
+        };
+        let (status, text) = self.post(&format!("/teams/{team_id}/repo"), &body, Some(access))?;
+        let parsed: RepoResult = parse(status, &text)?;
+        Ok(parsed.repo)
     }
 
     pub fn pending_invites(&self, access: &str, team_id: &str) -> Result<Vec<PendingInvite>> {

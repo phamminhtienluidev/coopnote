@@ -32,7 +32,8 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Hướng dẫn deploy backend Workers + D1, smoke test, cron |
 | [docs/GITHUB-APP.md](docs/GITHUB-APP.md) | Tạo GitHub App (manifest flow) + quyền tối thiểu |
 | [docs/M8.md](docs/M8.md) | Báo cáo M8: lưu ảnh an toàn, dedupe SHA-1, nén, markdown portable |
-| [docs/M6b.md](docs/M6b.md) | Báo cáo M6b: App JWT, tạo repo, mint token 1 repo, webhook, 9 test |
+| [docs/M6b.md](docs/M6b.md) | Báo cáo M6b: App JWT, bind repo, mint token 1 repo, webhook, 15 test |
+| [docs/SYNC-UX.md](docs/SYNC-UX.md) | Đánh giá ảnh hưởng người dùng của luồng sync qua App token |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

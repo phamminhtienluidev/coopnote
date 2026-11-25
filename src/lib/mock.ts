@@ -3,6 +3,8 @@ import type {
   AssetSaved,
   AuthDevice,
   InvitePreview,
+  RepoInfo,
+  RepoSetup,
   TeamDetail,
   TeamSummary,
   AuthState,
@@ -368,5 +370,22 @@ export function mockAssetSave(): AssetSaved {
     deduped: true,
     bytes: 1024,
     kind: "png",
+  };
+}
+// --- Repo GitHub (M6b) ---
+export function mockRepoInfo(): RepoInfo {
+  return { id: "repo-demo", fullName: "demo/coopnote-nhom-demo", defaultBranch: "main" };
+}
+
+export function mockRepoSetup(): RepoSetup {
+  return {
+    role: "owner",
+    githubConnected: true,
+    accountLogin: "demo",
+    accountType: "User",
+    installUrl: null,
+    repo: mockRepoInfo(),
+    suggestedName: "coopnote-nhom-demo-demo01",
+    createUrl: "https://github.com/new?name=coopnote-nhom-demo-demo01&visibility=private",
   };
 }

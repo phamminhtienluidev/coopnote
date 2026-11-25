@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signInstallState } from "../src/lib/github";
+import { repoNameFor, signInstallState } from "../src/lib/github";
 import { call, env, resetDb } from "./harness";
 
 const PASSWORD = "mat-khau-du-dai-123";
@@ -151,6 +151,16 @@ describe("GitHub App — tạo repo và mint token", () => {
     const teamId = await createTeam(owner);
     await connectInstallation(teamId); // account_type = User
 
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_read", expires_at: "2026-11-25T13:00:00Z" });
+      }
+      if (url.includes("/installation/repositories")) {
+        return jsonResponse({ total_count: 0, repositories: [] });
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
     const res = await post(`/teams/${teamId}/repo`, {}, owner.access);
     expect(res.status).toBe(400);
     const body = (await res.json()) as {
@@ -160,7 +170,82 @@ describe("GitHub App — tạo repo và mint token", () => {
     };
     expect(body.error).toBe("manual_repo_required");
     expect(body.createUrl).toContain("https://github.com/new?name=");
-    expect(body.suggestedName.startsWith("coopnote-")).toBe(true);
+    expect(body.suggestedName).toBe(repoNameFor("Nhóm Test", teamId));
+  });
+
+  it("user account: tự dò repo owner vừa tạo cùng tên và bind", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId);
+
+    const name = repoNameFor("Nhóm Test", teamId);
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_read", expires_at: "2026-11-25T13:00:00Z" });
+      }
+      if (url.includes("/installation/repositories")) {
+        return jsonResponse({
+          total_count: 1,
+          repositories: [
+            {
+              full_name: `phamminhtienluidev/${name}`,
+              default_branch: "main",
+              private: true,
+              clone_url: `https://github.com/phamminhtienluidev/${name}.git`,
+              html_url: `https://github.com/phamminhtienluidev/${name}`,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
+    const res = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { repo: { fullName: string } }).repo.fullName).toBe(
+      `phamminhtienluidev/${name}`,
+    );
+  });
+
+  it("GET setup: chưa kết nối → có installUrl cho owner", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+
+    const res = await get(`/teams/${teamId}/repo/setup`, owner.access);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      githubConnected: boolean;
+      installUrl: string | null;
+      repo: unknown;
+      suggestedName: string;
+      createUrl: string;
+    };
+    expect(body.githubConnected).toBe(false);
+    expect(body.installUrl).toContain("/installations/new?state=");
+    expect(body.repo).toBeNull();
+    expect(body.createUrl).toContain(body.suggestedName);
+  });
+
+  it("GET setup: đã kết nối + đã có repo → trả repo, không có installUrl", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId);
+    await env.DB.prepare(
+      `INSERT INTO repos (id, team_id, installation_id, full_name, default_branch, created_at)
+       VALUES ('repo-setup', ?, '123', 'phamminhtienluidev/ghi-chu', 'main', 1700000000)`,
+    ).bind(teamId).run();
+
+    const res = await get(`/teams/${teamId}/repo/setup`, owner.access);
+    const body = (await res.json()) as {
+      githubConnected: boolean;
+      installUrl: string | null;
+      repo: { fullName: string } | null;
+      accountType: string;
+    };
+    expect(body.githubConnected).toBe(true);
+    expect(body.installUrl).toBeNull();
+    expect(body.repo?.fullName).toBe("phamminhtienluidev/ghi-chu");
+    expect(body.accountType).toBe("User");
   });
 
   it("bind repo owner đã tạo tay; gắn lần 2 bị 409", async () => {

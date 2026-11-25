@@ -1,7 +1,8 @@
 use crate::state::AppState;
 use coopnote_core::auth;
 use coopnote_core::auth::api::{
-    AcceptInviteResult, AuthUser, DeviceInfo, InvitePreview, PendingInvite, TeamDetail, TeamSummary,
+    AcceptInviteResult, AuthUser, DeviceInfo, InvitePreview, PendingInvite, RepoInfo, RepoSetup,
+    TeamDetail, TeamSummary,
 };
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
@@ -602,6 +603,22 @@ pub fn team_transfer_owner(
 ) -> Result<()> {
     let (api, access) = api_and_access(&state)?;
     api.transfer_owner(&access, &team_id, &user_id)
+}
+
+#[tauri::command]
+pub fn team_repo_setup(state: State<'_, AppState>, team_id: String) -> Result<RepoSetup> {
+    let (api, access) = api_and_access(&state)?;
+    api.repo_setup(&access, &team_id)
+}
+
+#[tauri::command]
+pub fn team_repo_set(
+    state: State<'_, AppState>,
+    team_id: String,
+    full_name: Option<String>,
+) -> Result<RepoInfo> {
+    let (api, access) = api_and_access(&state)?;
+    api.set_team_repo(&access, &team_id, full_name.as_deref())
 }
 
 #[tauri::command]

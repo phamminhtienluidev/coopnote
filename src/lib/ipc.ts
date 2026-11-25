@@ -5,6 +5,8 @@ import type {
   AuthState,
   InvitePreview,
   PendingInvite,
+  RepoInfo,
+  RepoSetup,
   TeamDetail,
   TeamRole,
   TeamSummary,
@@ -26,6 +28,8 @@ import {
   mockAssetSave,
   mockAuthState,
   mockInvitePreview,
+  mockRepoInfo,
+  mockRepoSetup,
   mockTeamCreate,
   mockTeamDetail,
   mockTeams,
@@ -213,6 +217,16 @@ export const ipc = {
 
   teamTransferOwner(teamId: string, userId: string): Promise<void> {
     return isTauri() ? invoke("team_transfer_owner", { teamId, userId }) : Promise.resolve();
+  },
+
+  teamRepoSetup(teamId: string): Promise<RepoSetup> {
+    return isTauri() ? invoke("team_repo_setup", { teamId }) : Promise.resolve(mockRepoSetup());
+  },
+
+  teamRepoSet(teamId: string, fullName?: string): Promise<RepoInfo> {
+    return isTauri()
+      ? invoke("team_repo_set", { teamId, fullName: fullName ?? null })
+      : Promise.resolve(mockRepoInfo());
   },
 
   teamInvites(teamId: string): Promise<PendingInvite[]> {

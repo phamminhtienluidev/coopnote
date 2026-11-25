@@ -105,6 +105,23 @@ export interface TeamDetail extends TeamSummary {
   members: TeamMember[];
 }
 
+export interface RepoInfo {
+  id: string;
+  fullName: string;
+  defaultBranch: string;
+}
+
+export interface RepoSetup {
+  role: TeamRole;
+  githubConnected: boolean;
+  accountLogin: string | null;
+  accountType: string | null;
+  installUrl: string | null;
+  repo: RepoInfo | null;
+  suggestedName: string;
+  createUrl: string;
+}
+
 export interface PendingInvite {
   id: string;
   email: string;

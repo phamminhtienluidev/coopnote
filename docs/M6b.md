@@ -1,6 +1,6 @@
 # M6b — GitHub App: tạo repo + mint token (báo cáo)
 
-Ngày: 2026-11-25 · Trạng thái: **server xong + đã xác minh với GitHub thật; còn UI**
+Ngày: 2026-11-25 · Trạng thái: **gate đạt (server + UI), còn clone/push = M7**
 
 App đã tạo: **App ID 5920848**, slug `coopnote-app`, chủ `phamminhtienluidev`.
 Credentials kiểm thật: `GET /app` → 200, `GET /app/installations` → 200 (0 installation lúc kiểm).
@@ -26,6 +26,7 @@ Credentials kiểm thật: `GET /app` → 200, `GET /app/installations` → 200 
 | GET | `/github/install-url?teamId=` | owner của team → trả URL cài App (kèm state) |
 | GET | `/github/setup?installation_id=&state=` | redirect từ GitHub (state ký) |
 | GET | `/teams/:id/repo` | member active |
+| GET | `/teams/:id/repo/setup` | member active — trả trạng thái + `installUrl` (owner) + `createUrl` + repo hiện tại (không trả token) |
 | POST | `/teams/:id/repo` | owner; `{}` + org → tạo; `{fullName}` → bind; user account không có `fullName` → 400 `manual_repo_required` + `createUrl` |
 | POST | `/repos/:id/token` | **member active**; 404 nếu không phải member (không lộ repo) |
 | POST | `/github/webhook` | chữ ký HMAC hợp lệ |
@@ -34,7 +35,7 @@ Credentials kiểm thật: `GET /app` → 200, `GET /app/installations` → 200 
 
 | Bước | Kết quả |
 |---|---|
-| `npm test` | ✅ **48/48** (16 auth + 18 team + 2 prune + **12 GitHub**) |
+| `npm test` | ✅ **51/51** (16 auth + 18 team + 2 prune + **15 GitHub**) |
 | `npm run typecheck` | ✅ |
 | Credentials thật | ✅ `GET /app` 200, quyền `administration:write`, `contents:write`, `metadata:read` |
 | App install thật | ✅ `installation 185766235` (`selection=all`), token đọc 12 repo |
@@ -65,10 +66,19 @@ rồi mint token. Với **Organization**, tạo tự động vẫn chạy (`POST
 
 | # | Việc | Ghi chú |
 |---|---|---|
-| 1 | UI: "Kết nối GitHub" (hiện link cài) + "Tạo repo" (mở link prefilled) + ô dán `owner/repo` để bind + trạng thái repo | bước cuối của M6b |
-| 2 | Client Rust: nhận token, đưa vào `git2` credential, clone/push | M7 dùng |
-| 3 | Set 4 secret trên Worker: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_SLUG` | `docs/DEPLOY.md` |
-| 4 | Webhook URL sau deploy (App → General → Webhook) | deploy |
+| 1 | Client Rust: dùng token để clone/pull/push (`git2` credential) + conflict UI | **M7** |
+| 2 | Set 4 secret trên Worker: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_SLUG` | `docs/DEPLOY.md` |
+| 3 | Webhook URL sau deploy (App → General → Webhook) | deploy |
+
+## UI đã có (TeamPanel → mục GitHub)
+
+| Trạng thái | UI |
+|---|---|
+| Chưa kết nối | owner: hiện link cài + nút **Sao chép link cài App**; member khác: "chờ chủ team" |
+| Đã kết nối, chưa có repo | hiện account, nút **Sao chép link tạo repo** (điền sẵn tên deterministic), nút **Đã tạo xong — kiểm tra** (server tự dò repo cùng tên), hoặc dán `owner/repo` để bind |
+| Đã có repo | hiện `owner/repo` + branch + **Sao chép link** |
+
+Tên repo **deterministic** (`coopnote-<team>-<6 ký tự id>`) để link tạo repo và bước tự dò luôn khớp.
 
 ## Bảo mật
 

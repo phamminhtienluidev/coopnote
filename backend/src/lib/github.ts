@@ -142,6 +142,43 @@ export async function createRepo(
   });
 }
 
+export interface InstallationRepo {
+  full_name: string;
+  default_branch: string;
+  private: boolean;
+  clone_url: string;
+  html_url: string;
+}
+
+/** Liệt kê repo trong installation (dùng để tự dò repo owner vừa tạo). */
+export async function listInstallationRepos(
+  env: Env,
+  installationId: string,
+): Promise<InstallationRepo[]> {
+  const { token } = await githubFetch<MintedToken>(
+    `/app/installations/${installationId}/access_tokens`,
+    {
+      method: "POST",
+      token: await appJwt(env),
+      body: { permissions: { contents: "read", metadata: "read" } },
+    },
+  );
+  const result = await githubFetch<{ repositories?: InstallationRepo[] }>(
+    "/installation/repositories?per_page=100",
+    { token },
+  );
+  return result.repositories ?? [];
+}
+
+export async function findInstallationRepo(
+  env: Env,
+  installationId: string,
+  name: string,
+): Promise<InstallationRepo | null> {
+  const repos = await listInstallationRepos(env, installationId);
+  return repos.find((repo) => repo.full_name.split("/")[1] === name) ?? null;
+}
+
 /** Đọc repo bằng installation token (chỉ thành công nếu repo nằm trong installation). */
 export async function getRepo(
   env: Env,
@@ -213,8 +250,11 @@ export async function verifyWebhookSignature(
   return safeEqual(expected, header.slice("sha256=".length));
 }
 
-/** Tên repo từ tên team: bỏ dấu, chỉ ASCII, thêm hậu tố ngẫu nhiên. */
-export function repoNameFrom(teamName: string): string {
+/**
+ * Tên repo từ tên team + id team. **Deterministic** để link "tạo repo" và bước
+ * tự dò repo sau đó luôn khớp nhau (không dùng random).
+ */
+export function repoNameFor(teamName: string, teamId: string): string {
   const base = teamName
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -222,7 +262,7 @@ export function repoNameFrom(teamName: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
-  const suffix = Math.random().toString(36).slice(2, 8);
+    .slice(0, 32);
+  const suffix = teamId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 6) || "team";
   return `coopnote-${base || "team"}-${suffix}`;
 }

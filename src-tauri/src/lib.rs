@@ -54,6 +54,8 @@ pub fn run() {
             commands::team_member_remove,
             commands::team_member_role,
             commands::team_transfer_owner,
+            commands::team_repo_setup,
+            commands::team_repo_set,
             commands::team_invites,
             commands::invite_cancel,
             commands::invite_preview,

@@ -4,6 +4,7 @@ import { ipc } from "@/lib/ipc";
 import { errInfo } from "@/lib/errors";
 import type {
   AuthState,
+  RepoSetup,
   InvitePreview,
   PendingInvite,
   TeamDetail,
@@ -20,6 +21,8 @@ interface Props {
 export function TeamPanel({ open, auth, onClose }: Props) {
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [repoSetup, setRepoSetup] = useState<RepoSetup | null>(null);
+  const [repoInput, setRepoInput] = useState("");
   const [selected, setSelected] = useState<TeamDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +46,11 @@ export function TeamPanel({ open, auth, onClose }: Props) {
     } catch {
       // Viewer không có quyền xem lời mời chờ — không phải lỗi.
       setPendingInvites([]);
+    }
+    try {
+      setRepoSetup(await ipc.teamRepoSetup(teamId));
+    } catch {
+      setRepoSetup(null);
     }
   }, []);
 
@@ -77,6 +85,15 @@ export function TeamPanel({ open, auth, onClose }: Props) {
       setError(errInfo(err).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const copy = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(`Đã sao chép ${label}.`);
+    } catch {
+      setNotice(`${label}: ${value}`);
     }
   };
 
@@ -278,6 +295,131 @@ export function TeamPanel({ open, auth, onClose }: Props) {
                     </li>
                   ))}
                 </ul>
+
+                <div className="mt-2 border-t pt-2" style={{ fontSize: 12 }}>
+                  <p style={{ color: "var(--muted-fg)", marginBottom: 4 }}>GitHub</p>
+
+                  {repoSetup?.repo ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate" style={{ flex: 1 }} title={repoSetup.repo.fullName}>
+                        {repoSetup.repo.fullName}
+                      </span>
+                      <span className="font-mono text-[10px]" style={{ color: "var(--muted-fg)" }}>
+                        {repoSetup.repo.defaultBranch}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ height: 22, fontSize: 11 }}
+                        onClick={() =>
+                          void copy(`https://github.com/${repoSetup.repo?.fullName}`, "link repo")
+                        }
+                      >
+                        Sao chép link
+                      </button>
+                    </div>
+                  ) : !repoSetup?.githubConnected ? (
+                    <div className="space-y-1">
+                      <p style={{ color: "var(--muted-fg)" }}>
+                        Chưa kết nối GitHub cho team này.
+                        {repoSetup?.role !== "owner"
+                          ? " Chủ team cần làm bước này."
+                          : " Owner mở link dưới, bấm Install (chọn All repositories)."}
+                      </p>
+                      {repoSetup?.installUrl ? (
+                        <>
+                          <code
+                            className="block truncate"
+                            style={{ color: "var(--muted-fg)", fontSize: 10.5 }}
+                          >
+                            {repoSetup.installUrl}
+                          </code>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ height: 24, fontSize: 11.5 }}
+                            onClick={() => void copy(repoSetup.installUrl ?? "", "link cài App")}
+                          >
+                            Sao chép link cài App
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <p style={{ color: "var(--muted-fg)" }}>
+                        Đã kết nối với <b>{repoSetup.accountLogin}</b>. Chưa có repo.
+                        {repoSetup.accountType === "User"
+                          ? " GitHub không cho App tạo repo trong account cá nhân — bạn tạo 1 lần rồi bấm kiểm tra."
+                          : ""}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ height: 24, fontSize: 11.5 }}
+                          onClick={() => void copy(repoSetup.createUrl, "link tạo repo")}
+                        >
+                          Sao chép link tạo repo
+                        </button>
+                        {isOwner ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            data-variant="primary"
+                            style={{ height: 24, fontSize: 11.5 }}
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                const repo = await ipc.teamRepoSet(selected.id);
+                                setRepoSetup(await ipc.teamRepoSetup(selected.id));
+                                await loadDetail(selected.id);
+                                setNotice(`Đã gắn repo ${repo.fullName}.`);
+                              })
+                            }
+                          >
+                            Đã tạo xong — kiểm tra
+                          </button>
+                        ) : null}
+                      </div>
+                      {isOwner ? (
+                        <div className="flex items-center gap-2">
+                          <input
+                            style={{
+                              flex: 1,
+                              height: 26,
+                              padding: "0 8px",
+                              border: "1px solid var(--border)",
+                              borderRadius: "var(--r-sm)",
+                              background: "var(--bg)",
+                              color: "var(--fg)",
+                              fontSize: 11.5,
+                            }}
+                            placeholder="hoặc dán owner/repo đã có"
+                            value={repoInput}
+                            onChange={(e) => setRepoInput(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ height: 26, fontSize: 11.5 }}
+                            disabled={busy || !repoInput.includes("/")}
+                            onClick={() =>
+                              void run(async () => {
+                                const repo = await ipc.teamRepoSet(selected.id, repoInput.trim());
+                                setRepoInput("");
+                                await loadDetail(selected.id);
+                                setNotice(`Đã gắn repo ${repo.fullName}.`);
+                              })
+                            }
+                          >
+                            Gắn repo
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
 
                 {canManage && pendingInvites.length > 0 ? (
                   <div className="mt-2 border-t pt-2" style={{ fontSize: 12 }}>

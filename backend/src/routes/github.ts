@@ -2,10 +2,11 @@ import { Hono } from "hono";
 import { nowSec, type AppEnv } from "../env";
 import {
   createRepo,
+  findInstallationRepo,
   getInstallation,
   getRepo,
+  repoNameFor,
   mintRepoToken,
-  repoNameFrom,
   signInstallState,
   verifyInstallState,
   verifyWebhookSignature,
@@ -122,6 +123,58 @@ github.get("/teams/:id/repo", requireAuth, async (c) => {
 });
 
 /**
+ * GET /teams/:id/repo/setup — trạng thái để UI hiện đúng nút.
+ * Không trả token; chỉ trả thông tin điều hướng (link cài, link tạo repo).
+ */
+github.get("/teams/:id/repo/setup", requireAuth, async (c) => {
+  const teamId = c.req.param("id");
+  const self = await membership(c.env, teamId, c.get("userId"));
+  if (!self || self.status !== "active") return c.json({ error: "not_found" }, 404);
+
+  const team = await c.env.DB.prepare("SELECT id, name FROM teams WHERE id = ?")
+    .bind(teamId)
+    .first<{ id: string; name: string }>();
+  if (!team) return c.json({ error: "not_found" }, 404);
+
+  const installation = await c.env.DB.prepare(
+    `SELECT installation_id, account_login, account_type FROM github_installations
+     WHERE team_id = ? AND removed_at IS NULL
+     ORDER BY created_at DESC LIMIT 1`,
+  )
+    .bind(teamId)
+    .first<{ installation_id: string; account_login: string; account_type: string }>();
+
+  const repo = await c.env.DB.prepare(
+    `SELECT id, full_name, default_branch FROM repos
+     WHERE team_id = ? AND disconnected_at IS NULL`,
+  )
+    .bind(teamId)
+    .first<{ id: string; full_name: string; default_branch: string }>();
+
+  const suggestedName = repoNameFor(team.name, team.id);
+  const slug = c.env.GITHUB_APP_SLUG ?? "coopnote-app";
+
+  let installUrl: string | null = null;
+  if (!installation && self.role === "owner") {
+    const state = await signInstallState(c.env.AUTH_SECRET, teamId);
+    installUrl = `https://github.com/apps/${slug}/installations/new?state=${encodeURIComponent(state)}`;
+  }
+
+  return c.json({
+    role: self.role,
+    githubConnected: Boolean(installation),
+    accountLogin: installation?.account_login ?? null,
+    accountType: installation?.account_type ?? null,
+    installUrl,
+    repo: repo
+      ? { id: repo.id, fullName: repo.full_name, defaultBranch: repo.default_branch }
+      : null,
+    suggestedName,
+    createUrl: `https://github.com/new?name=${encodeURIComponent(suggestedName)}&visibility=private`,
+  });
+});
+
+/**
  * POST /teams/:id/repo — gắn repo của team.
  *
  * GitHub KHÔNG cho installation token tạo repo trong **user account** (403 "Rate Limit
@@ -159,7 +212,7 @@ github.post("/teams/:id/repo", requireAuth, async (c) => {
 
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const requested = typeof body["fullName"] === "string" ? body["fullName"].trim() : "";
-  const suggestedName = repoNameFrom(team.name);
+  const suggestedName = repoNameFor(team.name, teamId);
 
   let repo: { full_name: string; default_branch: string; clone_url?: string; html_url?: string };
 
@@ -173,14 +226,24 @@ github.post("/teams/:id/repo", requireAuth, async (c) => {
       return c.json({ error: "repo_not_found" }, 400);
     }
   } else if (installation.account_type !== "Organization") {
-    return c.json(
-      {
-        error: "manual_repo_required",
-        suggestedName,
-        createUrl: `https://github.com/new?name=${encodeURIComponent(suggestedName)}&visibility=private`,
-      },
-      400,
-    );
+    // User account: GitHub cấm App tạo repo. Thử tự dò repo owner vừa tạo cùng tên.
+    const detected = await findInstallationRepo(
+      c.env,
+      installation.installation_id,
+      suggestedName,
+    ).catch(() => null);
+
+    if (!detected) {
+      return c.json(
+        {
+          error: "manual_repo_required",
+          suggestedName,
+          createUrl: `https://github.com/new?name=${encodeURIComponent(suggestedName)}&visibility=private`,
+        },
+        400,
+      );
+    }
+    repo = detected;
   } else {
     repo = await createRepo(
       c.env,
