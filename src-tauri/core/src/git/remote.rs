@@ -77,13 +77,13 @@ impl GitRepo {
     pub fn set_remote(&self, url: &str) -> Result<()> {
         let repo = self.raw();
         match repo.find_remote("origin") {
-            Ok(_) => repo.remote_set_url("origin", url).map_err(git_err),
+            Ok(_) => {
+                repo.remote_set_url("origin", url).map_err(git_err)?;
+            }
             Err(_) => {
                 repo.remote("origin", url).map_err(git_err)?;
-                Ok(())
             }
         }
-        .map_err(git_err)?;
         Ok(())
     }
 
@@ -224,8 +224,10 @@ impl GitRepo {
             });
         }
 
+        // Merge sạch: libgit2 KHÔNG ghi MERGE_HEAD (chỉ ghi khi có xung đột),
+        // nên phải tạo merge commit trực tiếp từ oid upstream.
         let message = format!("merge origin/{branch} vào {branch}");
-        self.finish_merge(&message)?;
+        self.commit_merge(&message, upstream)?;
         Ok(SyncOutcome {
             state: "synced".into(),
             branch,
