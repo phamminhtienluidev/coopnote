@@ -430,7 +430,11 @@ impl GitRepo {
             .map_err(git_err)?
             .peel_to_commit()
             .map_err(git_err)?;
-        repo.reset(head.as_object(), ResetType::Hard, None)
+        // Force checkout: trên Windows, reset với checkout mặc định (SAFE) không ghi đè
+        // file đang có conflict marker → phải ép. Vẫn chỉ trong đường abort do người dùng bấm.
+        let mut checkout = CheckoutBuilder::new();
+        checkout.force();
+        repo.reset(head.as_object(), ResetType::Hard, Some(&mut checkout))
             .map_err(git_err)?;
         repo.cleanup_state().map_err(git_err)?;
         Ok(())
