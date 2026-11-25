@@ -39,6 +39,14 @@ pub fn run() {
             commands::auth_status,
             commands::markdown_lossless,
             commands::markdown_canonical,
+            commands::git_status,
+            commands::git_init,
+            commands::git_commit,
+            commands::git_log,
+            commands::git_file_history,
+            commands::git_file_at,
+            commands::git_restore,
+            commands::git_integrity,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được coopnote");

@@ -1,0 +1,397 @@
+//! Git local (M5) — lịch sử phiên bản cho vault.
+//!
+//! Nguyên tắc an toàn (ADR-009):
+//! - Không bao giờ `reset --hard`, không xoá `.git`, không sửa `.gitignore` của user.
+//! - Nếu thư mục đã là repo → mở, không init lại.
+//! - Nếu vault nằm trong một repo lớn hơn → báo cho caller, không tự commit.
+//! - Commit là all-or-nothing do libgit2 đảm bảo (ghi object trước, cập nhật ref sau).
+
+use crate::error::{AppError, Result};
+use git2::{Commit, DiffOptions, IndexAddOption, Oid, Repository, Signature, Sort, StatusOptions};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+pub const DEFAULT_NAME: &str = "coopnote";
+pub const DEFAULT_EMAIL: &str = "local@coopnote.app";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitInfo {
+    pub id: String,
+    pub summary: String,
+    pub time: i64,
+    pub author: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusSummary {
+    /// Số file thay đổi (không tính file bị ignore).
+    pub changed: usize,
+    pub untracked: usize,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+}
+
+pub struct GitRepo {
+    repo: Repository,
+}
+
+impl GitRepo {
+    /// Mở repo có sẵn, hoặc init mới nếu thư mục chưa phải repo.
+    pub fn open_or_init(root: &Path) -> Result<Self> {
+        let repo = match Repository::open(root) {
+            Ok(repo) => repo,
+            Err(_) => Repository::init(root).map_err(git_err)?,
+        };
+        Ok(Self { repo })
+    }
+
+    pub fn open(root: &Path) -> Result<Self> {
+        Ok(Self {
+            repo: Repository::open(root).map_err(git_err)?,
+        })
+    }
+
+    pub fn is_repo(root: &Path) -> bool {
+        Repository::open(root).is_ok()
+    }
+
+    /// Repo cha bao quanh vault (nếu có) — để cảnh báo thay vì commit nhầm.
+    pub fn enclosing_repo(root: &Path) -> Option<PathBuf> {
+        let mut current = root.parent();
+        while let Some(dir) = current {
+            if dir.join(".git").exists() {
+                return Some(dir.to_path_buf());
+            }
+            current = dir.parent();
+        }
+        None
+    }
+
+    pub fn status(&self) -> Result<StatusSummary> {
+        let mut options = StatusOptions::new();
+        options
+            .include_untracked(true)
+            .recurse_untracked_dirs(true)
+            .include_ignored(false);
+
+        let statuses = self.repo.statuses(Some(&mut options)).map_err(git_err)?;
+        let mut summary = StatusSummary::default();
+        for entry in statuses.iter() {
+            let status = entry.status();
+            if status.is_ignored() {
+                continue;
+            }
+            summary.changed += 1;
+            if status.is_wt_new() {
+                summary.untracked += 1;
+            }
+        }
+
+        if let Ok(head) = self.repo.head() {
+            summary.branch = head.shorthand().map(str::to_string);
+            summary.head = head.target().map(|oid| oid.to_string());
+        }
+
+        Ok(summary)
+    }
+
+    /// Commit toàn bộ thay đổi (tôn trọng `.gitignore`). Trả `None` nếu không có gì đổi.
+    pub fn commit_all(&self, message: &str) -> Result<Option<String>> {
+        let status = self.status()?;
+        if status.changed == 0 {
+            return Ok(None);
+        }
+
+        let mut index = self.repo.index().map_err(git_err)?;
+        index
+            .add_all(["*"].iter(), IndexAddOption::DEFAULT, None)
+            .map_err(git_err)?;
+        index.write().map_err(git_err)?;
+
+        let tree_id = index.write_tree().map_err(git_err)?;
+        let tree = self.repo.find_tree(tree_id).map_err(git_err)?;
+        let signature = self.signature()?;
+
+        let parent = match self.repo.head() {
+            Ok(head) => Some(head.peel_to_commit().map_err(git_err)?),
+            // Repo mới chưa có commit nào.
+            Err(_) => None,
+        };
+        let parents: Vec<&Commit> = parent.iter().collect();
+
+        let oid = self
+            .repo
+            .commit(Some("HEAD"), &signature, &signature, message, &tree, &parents)
+            .map_err(git_err)?;
+        Ok(Some(oid.to_string()))
+    }
+
+    pub fn log(&self, limit: usize) -> Result<Vec<CommitInfo>> {
+        let mut walk = self.repo.revwalk().map_err(git_err)?;
+        walk.set_sorting(Sort::TIME).map_err(git_err)?;
+        if walk.push_head().is_err() {
+            // Repo chưa có commit.
+            return Ok(Vec::new());
+        }
+
+        let mut out = Vec::new();
+        for oid in walk {
+            let oid = oid.map_err(git_err)?;
+            let commit = self.repo.find_commit(oid).map_err(git_err)?;
+            out.push(to_info(&commit));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Lịch sử của **một file** (chỉ commit có đụng tới file đó).
+    pub fn file_history(&self, rel: &str, limit: usize) -> Result<Vec<CommitInfo>> {
+        let mut walk = self.repo.revwalk().map_err(git_err)?;
+        walk.set_sorting(Sort::TIME).map_err(git_err)?;
+        if walk.push_head().is_err() {
+            return Ok(Vec::new());
+        }
+
+        let mut out = Vec::new();
+        for oid in walk {
+            let oid = oid.map_err(git_err)?;
+            let commit = self.repo.find_commit(oid).map_err(git_err)?;
+            let tree = commit.tree().map_err(git_err)?;
+            let parent_tree = commit.parent(0).ok().and_then(|p| p.tree().ok());
+
+            let mut options = DiffOptions::new();
+            options.pathspec(rel);
+            let diff = self
+                .repo
+                .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut options))
+                .map_err(git_err)?;
+
+            if diff.deltas().len() > 0 {
+                out.push(to_info(&commit));
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Nội dung file tại một commit (dùng cho preview trước khi khôi phục).
+    pub fn file_at(&self, rel: &str, commit_id: &str) -> Result<String> {
+        let oid = Oid::from_str(commit_id).map_err(|_| AppError::NotFound(commit_id.to_string()))?;
+        let commit = self.repo.find_commit(oid).map_err(git_err)?;
+        let tree = commit.tree().map_err(git_err)?;
+        let entry = tree
+            .get_path(Path::new(rel))
+            .map_err(|_| AppError::NotFound(format!("{rel} không có trong commit {commit_id}")))?;
+        let object = entry.to_object(&self.repo).map_err(git_err)?;
+        let blob = object
+            .as_blob()
+            .ok_or_else(|| AppError::Unsupported(format!("{rel} không phải file văn bản")))?;
+        Ok(String::from_utf8_lossy(blob.content()).to_string())
+    }
+
+    /// Khôi phục **một file** về commit cũ. Không đụng file khác, không reset.
+    pub fn restore_file(&self, root: &Path, rel: &str, commit_id: &str) -> Result<()> {
+        let content = self.file_at(rel, commit_id)?;
+        let abs = crate::vault::fs::resolve_in_root(root, rel)?;
+        crate::vault::fs::atomic_write(&abs, content.as_bytes())?;
+        Ok(())
+    }
+
+    /// Đọc toàn bộ object để phát hiện repo hỏng. Trả về số object đã kiểm.
+    pub fn integrity_check(&self) -> Result<usize> {
+        let odb = self.repo.odb().map_err(git_err)?;
+        let mut count = 0usize;
+        let mut broken = false;
+
+        odb.foreach(|oid| match odb.read(*oid) {
+            Ok(_) => {
+                count += 1;
+                true
+            }
+            Err(_) => {
+                broken = true;
+                false
+            }
+        })
+        .map_err(git_err)?;
+
+        if broken {
+            return Err(AppError::Unsupported(
+                "repo Git có object hỏng (git fsck sẽ báo)".into(),
+            ));
+        }
+        Ok(count)
+    }
+
+    fn signature(&self) -> Result<Signature<'static>> {
+        // Ưu tiên config của user; nếu máy chưa cấu hình git thì dùng danh tính local.
+        self.repo
+            .signature()
+            .or_else(|_| Signature::now(DEFAULT_NAME, DEFAULT_EMAIL))
+            .map_err(git_err)
+    }
+}
+
+fn to_info(commit: &Commit<'_>) -> CommitInfo {
+    CommitInfo {
+        id: commit.id().to_string(),
+        summary: commit.summary().unwrap_or("(không có mô tả)").to_string(),
+        time: commit.time().seconds(),
+        author: commit.author().name().unwrap_or("?").to_string(),
+    }
+}
+
+fn git_err(err: git2::Error) -> AppError {
+    AppError::Unsupported(format!("git: {}", err.message()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn vault(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (rel, content) in files {
+            let path = dir.path().join(rel);
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            fs::write(path, content).expect("write");
+        }
+        dir
+    }
+
+    #[test]
+    fn init_commit_and_log() {
+        let dir = vault(&[("a.md", "# A\n"), ("notes/b.md", "# B\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+
+        assert_eq!(repo.status().expect("status").changed, 2);
+        let oid = repo.commit_all("lần đầu").expect("commit").expect("có commit");
+        assert_eq!(oid.len(), 40);
+
+        let status = repo.status().expect("status 2");
+        assert_eq!(status.changed, 0, "sau commit phải sạch");
+        assert_eq!(status.branch.as_deref(), Some("master").or(Some("main")));
+
+        let log = repo.log(10).expect("log");
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].summary, "lần đầu");
+    }
+
+    #[test]
+    fn commit_returns_none_when_nothing_changed() {
+        let dir = vault(&[("a.md", "# A\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        repo.commit_all("lần 1").expect("commit 1").expect("có");
+
+        assert!(repo.commit_all("lần 2").expect("commit 2").is_none());
+        assert_eq!(repo.log(10).expect("log").len(), 1);
+    }
+
+    #[test]
+    fn restore_one_file_only() {
+        let dir = vault(&[("a.md", "phiên bản 1\n"), ("b.md", "không đổi\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        let first = repo.commit_all("v1").expect("commit").expect("có");
+
+        fs::write(dir.path().join("a.md"), "phiên bản 2\n").expect("write a");
+        fs::write(dir.path().join("b.md"), "vẫn không đổi\n").expect("write b");
+        repo.commit_all("v2").expect("commit 2").expect("có");
+
+        assert_eq!(repo.file_at("a.md", &first).expect("file_at"), "phiên bản 1\n");
+
+        repo.restore_file(dir.path(), "a.md", &first).expect("restore");
+
+        assert_eq!(fs::read_to_string(dir.path().join("a.md")).expect("read a"), "phiên bản 1\n");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("b.md")).expect("read b"),
+            "vẫn không đổi\n",
+            "file khác không được đụng"
+        );
+    }
+
+    #[test]
+    fn file_history_only_lists_commits_touching_file() {
+        let dir = vault(&[("a.md", "a1\n"), ("b.md", "b1\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+
+        repo.commit_all("cả hai").expect("c1").expect("có");
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(dir.path().join("b.md"), "b2\n").expect("write b");
+        repo.commit_all("chỉ b").expect("c2").expect("có");
+
+        let history = repo.file_history("a.md", 10).expect("history a");
+        assert_eq!(history.len(), 1, "a chỉ đổi ở commit đầu");
+
+        let history_b = repo.file_history("b.md", 10).expect("history b");
+        assert_eq!(history_b.len(), 2);
+    }
+
+    #[test]
+    fn existing_repo_is_not_reinitialized() {
+        let dir = vault(&[("a.md", "a\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init 1");
+        repo.commit_all("gốc").expect("commit").expect("có");
+        let head_before = repo.status().expect("status").head;
+
+        let again = GitRepo::open_or_init(dir.path()).expect("init 2");
+        assert_eq!(again.status().expect("status").head, head_before);
+        assert_eq!(again.log(10).expect("log").len(), 1);
+    }
+
+    #[test]
+    fn gitignore_is_respected() {
+        let dir = vault(&[
+            ("a.md", "a\n"),
+            (".gitignore", "*.tmp\n"),
+            ("x.tmp", "không commit\n"),
+        ]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        assert_eq!(repo.status().expect("status").changed, 2, "bỏ file .tmp");
+
+        repo.commit_all("chỉ file cần").expect("commit").expect("có");
+
+        let tree = repo
+            .repo
+            .head()
+            .expect("head")
+            .peel_to_tree()
+            .expect("tree");
+        assert!(tree.get_name("a.md").is_some());
+        assert!(tree.get_name("x.tmp").is_none());
+    }
+
+    #[test]
+    fn integrity_check_after_many_commits() {
+        let dir = vault(&[("a.md", "0\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+
+        for i in 1..=30 {
+            fs::write(dir.path().join("a.md"), format!("{i}\n")).expect("write");
+            repo.commit_all(&format!("v{i}")).expect("commit").expect("có");
+        }
+
+        let objects = repo.integrity_check().expect("integrity");
+        assert!(objects >= 30, "objects = {objects}");
+        assert_eq!(repo.log(100).expect("log").len(), 30);
+    }
+
+    #[test]
+    fn detects_enclosing_repo() {
+        let outer = vault(&[("readme.md", "x\n")]);
+        GitRepo::open_or_init(outer.path()).expect("init outer");
+
+        let inner = outer.path().join("notes-vault");
+        fs::create_dir_all(&inner).expect("mkdir inner");
+
+        assert_eq!(GitRepo::enclosing_repo(&inner), Some(outer.path().to_path_buf()));
+        assert!(!GitRepo::is_repo(&inner));
+    }
+}

@@ -733,3 +733,95 @@
   padding-left: 0;
   margin: 0;
 }
+
+/* --------------------------------------------------------------------------
+   M5 — Git local: nút trên status bar + panel lịch sử
+   -------------------------------------------------------------------------- */
+
+.statusbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--muted-fg);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.statusbar-btn:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: color-mix(in oklab, var(--border) 50%, var(--muted-fg));
+}
+
+.statusbar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.history-panel {
+  width: min(920px, calc(100vw - 48px));
+  height: min(560px, 72vh);
+  display: flex;
+  flex-direction: column;
+}
+
+.history-body {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  flex: 1;
+  min-height: 0;
+}
+
+.history-list {
+  overflow-y: auto;
+  padding: 6px;
+  border-right: 1px solid var(--border);
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item:hover {
+  background: color-mix(in oklab, var(--muted-fg) 9%, transparent);
+}
+
+.history-item[aria-current="true"] {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 28%, transparent);
+}
+
+.history-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.history-content {
+  flex: 1;
+  margin: 0;
+  padding: 12px 16px;
+  overflow: auto;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}

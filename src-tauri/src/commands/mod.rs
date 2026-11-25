@@ -1,6 +1,7 @@
 use crate::state::AppState;
 use coopnote_core::auth::{self, AuthStatus};
 use coopnote_core::error::{AppError, Result};
+use coopnote_core::git::{CommitInfo, GitRepo, StatusSummary};
 use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
@@ -353,4 +354,144 @@ pub fn index_report(vault_path: &str, db_path: &Path) -> Result<SyncStats> {
 pub fn search_report(db_path: &Path, query: &str) -> Result<usize> {
     let index = Index::open(db_path)?;
     Ok(index.search(query, 20)?.len())
+}
+
+// ---------------------------------------------------------------------------
+// M5 — Git local (lịch sử phiên bản)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusDto {
+    pub is_repo: bool,
+    pub changed: usize,
+    pub untracked: usize,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    /// Có repo Git ở thư mục cha → KHÔNG tự init để tránh commit nhầm.
+    pub enclosing_repo: Option<String>,
+}
+
+fn vault_root(state: &State<'_, AppState>) -> Result<std::path::PathBuf> {
+    with_vault(state, |v| Ok(v.root().to_path_buf()))
+}
+
+#[tauri::command]
+pub fn git_status(state: State<'_, AppState>) -> Result<GitStatusDto> {
+    let root = vault_root(&state)?;
+
+    if !GitRepo::is_repo(&root) {
+        return Ok(GitStatusDto {
+            is_repo: false,
+            changed: 0,
+            untracked: 0,
+            branch: None,
+            head: None,
+            enclosing_repo: GitRepo::enclosing_repo(&root)
+                .map(|p| p.to_string_lossy().to_string()),
+        });
+    }
+
+    let repo = GitRepo::open(&root)?;
+    let status = repo.status()?;
+    Ok(GitStatusDto {
+        is_repo: true,
+        changed: status.changed,
+        untracked: status.untracked,
+        branch: status.branch,
+        head: status.head,
+        enclosing_repo: None,
+    })
+}
+
+/// Bật lịch sử: init repo trong vault (không đụng repo khác).
+#[tauri::command]
+pub fn git_init(state: State<'_, AppState>) -> Result<()> {
+    let root = vault_root(&state)?;
+    if GitRepo::is_repo(&root) {
+        return Ok(());
+    }
+    if let Some(outer) = GitRepo::enclosing_repo(&root) {
+        return Err(AppError::Unsupported(format!(
+            "thư mục này nằm trong repo Git khác ({}). Hãy chọn thư mục khác hoặc dùng repo đó.",
+            outer.display()
+        )));
+    }
+    GitRepo::open_or_init(&root)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn git_commit(state: State<'_, AppState>, message: Option<String>) -> Result<Option<String>> {
+    let root = vault_root(&state)?;
+    let repo = GitRepo::open(&root)?;
+    let summary = repo.status()?;
+    let text = message.unwrap_or_else(|| {
+        format!(
+            "cập nhật {} file{}",
+            summary.changed,
+            if summary.untracked > 0 {
+                format!(" ({} mới)", summary.untracked)
+            } else {
+                String::new()
+            }
+        )
+    });
+    repo.commit_all(&text)
+}
+
+#[tauri::command]
+pub fn git_log(state: State<'_, AppState>, limit: Option<usize>) -> Result<Vec<CommitInfo>> {
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.log(limit.unwrap_or(30).clamp(1, 200))
+}
+
+#[tauri::command]
+pub fn git_file_history(
+    state: State<'_, AppState>,
+    path: String,
+    limit: Option<usize>,
+) -> Result<Vec<CommitInfo>> {
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.file_history(&path, limit.unwrap_or(30).clamp(1, 200))
+}
+
+#[tauri::command]
+pub fn git_file_at(
+    state: State<'_, AppState>,
+    path: String,
+    commit: String,
+) -> Result<String> {
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.file_at(&path, &commit)
+}
+
+/// Khôi phục 1 file về commit cũ — sau đó index phải cập nhật lại.
+#[tauri::command]
+pub fn git_restore(
+    state: State<'_, AppState>,
+    path: String,
+    commit: String,
+) -> Result<()> {
+    let root = vault_root(&state)?;
+    let repo = GitRepo::open(&root)?;
+    repo.restore_file(&root, &path, &commit)?;
+
+    if let Ok(vault_guard) = state.vault.lock() {
+        if let Some(vault) = vault_guard.as_ref() {
+            if let Ok(mut index_guard) = state.index.lock() {
+                if let Some(index) = index_guard.as_mut() {
+                    let _ = index.sync_one(vault, &path);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Kiểm tra toàn vẹn object (tương đương `git fsck` ở mức đọc object).
+#[tauri::command]
+pub fn git_integrity(state: State<'_, AppState>) -> Result<usize> {
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.integrity_check()
 }

@@ -1,4 +1,4 @@
-import type { Backlink, IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
+import type { Backlink, CommitInfo, GitStatus, IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
 
 /**
  * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
@@ -199,6 +199,41 @@ export function mockSearch(q: string): SearchHit[] {
       title: d.title,
       snippet: d.body.split("\n").find((l) => l.toLowerCase().includes(query)) ?? "",
     }));
+}
+
+// --- Git giả lập cho browser dev ---
+let mockGitChanged = 2;
+
+export function mockGitStatus(): GitStatus {
+  return {
+    isRepo: true,
+    changed: mockGitChanged,
+    untracked: 0,
+    branch: "main",
+    head: "c1b451b",
+    enclosingRepo: null,
+  };
+}
+
+export function mockCommit(): Promise<string | null> {
+  const had = mockGitChanged > 0;
+  mockGitChanged = 0;
+  return Promise.resolve(had ? "mock-commit-id" : null);
+}
+
+const MOCK_COMMITS: CommitInfo[] = [
+  { id: "aaa111", summary: "cập nhật 2 file", time: Math.floor(Date.now() / 1000) - 3600, author: "coopnote" },
+  { id: "bbb222", summary: "thêm phần bối cảnh", time: Math.floor(Date.now() / 1000) - 86400, author: "coopnote" },
+];
+
+export function mockFileHistory(_path: string): CommitInfo[] {
+  return MOCK_COMMITS;
+}
+
+export function mockFileAt(path: string, commit: string): string {
+  const doc = Object.values(rawDocs).find((d) => d.path === path);
+  const base = doc?.body ?? "";
+  return `<!-- bản ${commit} -->\n\n${base}`;
 }
 
 export function mockBacklinks(path: string): Backlink[] {

@@ -49,6 +49,22 @@ export interface TablePage {
   rows: TableRow[];
 }
 
+export interface GitStatus {
+  isRepo: boolean;
+  changed: number;
+  untracked: number;
+  branch: string | null;
+  head: string | null;
+  enclosingRepo: string | null;
+}
+
+export interface CommitInfo {
+  id: string;
+  summary: string;
+  time: number;
+  author: string;
+}
+
 export interface Backlink {
   id: string;
   path: string;

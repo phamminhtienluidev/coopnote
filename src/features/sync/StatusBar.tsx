@@ -1,5 +1,13 @@
-import { CircleAlert, CloudOff, GitBranch, Loader2, ShieldCheck } from "lucide-react";
-import type { SyncStatus } from "@/lib/types";
+import {
+  CircleAlert,
+  CloudOff,
+  GitBranch,
+  History,
+  Loader2,
+  Save,
+  ShieldCheck,
+} from "lucide-react";
+import type { GitStatus, SyncStatus } from "@/lib/types";
 
 const LABELS: Record<SyncStatus["state"], string> = {
   local: "Chỉ trên máy này",
@@ -36,24 +44,87 @@ const TONE: Record<SyncStatus["state"], string> = {
   conflict: "var(--destructive)",
 };
 
+interface Props {
+  status: SyncStatus | null;
+  noteCount: number;
+  indexNotes: number | null;
+  git: GitStatus | null;
+  committing: boolean;
+  canShowHistory: boolean;
+  onEnableHistory: () => void;
+  onCommit: () => void;
+  onOpenHistory: () => void;
+}
+
 export function StatusBar({
   status,
   noteCount,
   indexNotes,
-}: {
-  status: SyncStatus | null;
-  noteCount: number;
-  indexNotes: number | null;
-}) {
+  git,
+  committing,
+  canShowHistory,
+  onEnableHistory,
+  onCommit,
+  onOpenHistory,
+}: Props) {
   const state = status?.state ?? "local";
+  const dirty = (git?.changed ?? 0) > 0;
+
   return (
     <footer className="statusbar" role="contentinfo">
-      <span className="flex items-center gap-1.5" style={{ color: TONE[state] }} role="status" aria-live="polite">
+      <span
+        className="flex items-center gap-1.5"
+        style={{ color: TONE[state] }}
+        role="status"
+        aria-live="polite"
+      >
         <StateIcon state={state} />
         <span>{LABELS[state]}</span>
       </span>
 
       {status?.message ? <span className="truncate opacity-80">{status.message}</span> : null}
+
+      {git ? (
+        <span className="ml-3 flex items-center gap-2">
+          {git.isRepo ? (
+            <>
+              <span className="flex items-center gap-1" style={{ color: dirty ? "#d97706" : "var(--muted-fg)" }}>
+                <GitBranch size={11} aria-hidden="true" />
+                {dirty ? `${git.changed} thay đổi` : "sạch"}
+              </span>
+              <button
+                type="button"
+                className="statusbar-btn"
+                onClick={onCommit}
+                disabled={!dirty || committing}
+                title="Lưu phiên bản (commit)"
+              >
+                {committing ? (
+                  <Loader2 size={10} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save size={10} aria-hidden="true" />
+                )}
+                Lưu phiên bản
+              </button>
+              <button
+                type="button"
+                className="statusbar-btn"
+                onClick={onOpenHistory}
+                disabled={!canShowHistory}
+                title="Xem lịch sử của ghi chú đang mở"
+              >
+                <History size={10} aria-hidden="true" />
+                Lịch sử
+              </button>
+            </>
+          ) : (
+            <button type="button" className="statusbar-btn" onClick={onEnableHistory}>
+              <GitBranch size={10} aria-hidden="true" />
+              Bật lịch sử phiên bản
+            </button>
+          )}
+        </span>
+      ) : null}
 
       <span className="ml-auto flex items-center gap-3">
         <span>{noteCount} note</span>

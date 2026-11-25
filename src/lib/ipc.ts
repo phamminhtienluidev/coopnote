@@ -1,5 +1,7 @@
 import type {
   Backlink,
+  CommitInfo,
+  GitStatus,
   IndexStatus,
   NoteDoc,
   NoteUpdate,
@@ -12,6 +14,10 @@ import type {
 } from "./types";
 import {
   mockBacklinks,
+  mockCommit,
+  mockGitStatus,
+  mockFileHistory,
+  mockFileAt,
   mockIndexStatus,
   mockNote,
   mockSave,
@@ -88,6 +94,33 @@ export const ipc = {
   /** Note đang trỏ tới note này qua [[...]]. */
   backlinks(path: string): Promise<Backlink[]> {
     return isTauri() ? invoke("backlinks", { path }) : Promise.resolve(mockBacklinks(path));
+  },
+
+  // --- Git local (M5) ---
+  gitStatus(): Promise<GitStatus> {
+    return isTauri() ? invoke("git_status") : Promise.resolve(mockGitStatus());
+  },
+
+  gitInit(): Promise<void> {
+    return isTauri() ? invoke("git_init") : Promise.resolve();
+  },
+
+  gitCommit(message?: string): Promise<string | null> {
+    return isTauri() ? invoke("git_commit", { message: message ?? null }) : mockCommit();
+  },
+
+  gitFileHistory(path: string, limit = 30): Promise<CommitInfo[]> {
+    return isTauri()
+      ? invoke("git_file_history", { path, limit })
+      : Promise.resolve(mockFileHistory(path));
+  },
+
+  gitFileAt(path: string, commit: string): Promise<string> {
+    return isTauri() ? invoke("git_file_at", { path, commit }) : Promise.resolve(mockFileAt(path, commit));
+  },
+
+  gitRestore(path: string, commit: string): Promise<void> {
+    return isTauri() ? invoke("git_restore", { path, commit }) : Promise.resolve();
   },
 
   indexStatus(): Promise<IndexStatus> {

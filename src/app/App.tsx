@@ -7,9 +7,17 @@ import { CommandPalette, type Command } from "@/features/palette/CommandPalette"
 import { StatusBar } from "@/features/sync/StatusBar";
 import { TableView } from "@/features/table/TableView";
 import { KanbanView } from "@/features/kanban/KanbanView";
+import { HistoryPanel } from "@/features/git/HistoryPanel";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
 import { pickVaultDirectory } from "@/lib/dialog";
-import type { EditorChange, NoteDoc, SyncStatus, TreeNode, VaultInfo } from "@/lib/types";
+import type {
+  EditorChange,
+  GitStatus,
+  NoteDoc,
+  SyncStatus,
+  TreeNode,
+  VaultInfo,
+} from "@/lib/types";
 import { htmlToMd } from "@/features/editor/markdown-io";
 
 type Theme = "light" | "dark";
@@ -44,6 +52,10 @@ export function App() {
   /** Tăng sau mỗi lần ghi thành công → Table/Kanban nạp lại. */
   const [dataVersion, setDataVersion] = useState(0);
   const [remoteHits, setRemoteHits] = useState<Command[]>([]);
+  const [git, setGit] = useState<GitStatus | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const autoCommit = useRef<number | undefined>(undefined);
   const searchTimer = useRef<number | undefined>(undefined);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -60,6 +72,33 @@ export function App() {
     localStorage.setItem("coopnote:theme", theme);
   }, [theme]);
 
+  const refreshGit = useCallback(async () => {
+    try {
+      setGit(await ipc.gitStatus());
+    } catch {
+      setGit(null);
+    }
+  }, []);
+
+  const commitNow = useCallback(async () => {
+    setCommitting(true);
+    try {
+      await ipc.gitCommit();
+      await refreshGit();
+    } finally {
+      setCommitting(false);
+    }
+  }, [refreshGit]);
+
+  const enableHistory = useCallback(async () => {
+    try {
+      await ipc.gitInit();
+      await refreshGit();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    }
+  }, [refreshGit]);
+
   /** Mở một vault: nạp info, cây file, chọn note đầu tiên. */
   const loadVault = useCallback(async (path: string) => {
     const info = await ipc.vaultOpen(path);
@@ -70,7 +109,8 @@ export function App() {
     setTree(t);
     setActivePath(collectNotes(t)[0]?.path ?? null);
     setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
-  }, []);
+    await refreshGit();
+  }, [refreshGit]);
 
   /** Cây file lấy từ index (rẻ) — gọi sau mỗi lần watcher báo đổi. */
   const refreshTree = useCallback(async () => {
@@ -146,6 +186,11 @@ export function App() {
       setDataVersion((v) => v + 1);
       setSaveError(null);
       setSaveState("saved");
+      void refreshGit();
+
+      // Tự tạo mốc lịch sử sau 20s không sửa gì (M5). Chỉ khi đã bật git.
+      window.clearTimeout(autoCommit.current);
+      autoCommit.current = window.setTimeout(() => void commitNow(), 20_000);
       setDoc((current) =>
         current && current.path === snapshot.path ? { ...current, body } : current,
       );
@@ -448,8 +493,38 @@ export function App() {
           )}
         </main>
 
-        <StatusBar status={sync} noteCount={notes.length} indexNotes={indexNotes} />
+        <StatusBar
+          status={sync}
+          noteCount={notes.length}
+          indexNotes={indexNotes}
+          git={git}
+          committing={committing}
+          canShowHistory={Boolean(activePath)}
+          onEnableHistory={() => void enableHistory()}
+          onCommit={() => void commitNow()}
+          onOpenHistory={() => setHistoryOpen(true)}
+        />
       </div>
+
+      <HistoryPanel
+        open={historyOpen}
+        path={activePath}
+        onClose={() => setHistoryOpen(false)}
+        onRestored={() => {
+          setDataVersion((v) => v + 1);
+          void refreshGit();
+          if (activePath) {
+            void (async () => {
+              try {
+                const fresh = await ipc.noteRead(activePath);
+                if (fresh) setDoc(fresh);
+              } catch {
+                /* file có thể đã bị xoá */
+              }
+            })();
+          }
+        }}
+      />
 
       <CommandPalette
         open={paletteOpen}
