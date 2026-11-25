@@ -825,3 +825,104 @@
   line-height: 1.6;
   white-space: pre-wrap;
 }
+
+/* --------------------------------------------------------------------------
+   M5.5 — Màn đăng nhập
+   -------------------------------------------------------------------------- */
+
+.auth-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(420px, 100%);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel, var(--bg));
+  box-shadow: 0 12px 32px color-mix(in oklab, #000 12%, transparent);
+}
+
+.auth-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.auth-logo {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--accent);
+  flex: none;
+}
+
+.auth-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.auth-field input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.auth-field input:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.auth-submit {
+  justify-content: center;
+  height: 36px;
+}
+
+.auth-links {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+}
+
+.auth-links button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.auth-links button:hover {
+  text-decoration: underline;
+}
+
+.auth-foot {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--muted-fg);
+}

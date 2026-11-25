@@ -1,0 +1,345 @@
+//! Client gọi backend auth (M5.5).
+//!
+//! ADR: mọi lời gọi API đi qua Rust core — webview không giữ access/refresh token,
+//! nên không cần CORS và token không bao giờ nằm trong JS.
+
+use crate::error::{AppError, Result};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthUser {
+    pub id: String,
+    pub email: String,
+    pub display_name: Option<String>,
+    pub verified: bool,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginResult {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub user: AuthUser,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshResult {
+    pub access_token: String,
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub id: String,
+    pub device_name: Option<String>,
+    pub created_at: i64,
+    pub last_used_at: i64,
+    pub expires_at: i64,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct DevicesResult {
+    devices: Vec<DeviceInfo>,
+}
+
+/// Đọc địa chỉ backend từ biến môi trường. Trả `None` → app chạy local (chưa cấu hình server).
+pub fn configured_base_url() -> Option<String> {
+    let raw = std::env::var("COOPNOTE_API_URL").ok()?;
+    let url = raw.trim().trim_end_matches('/');
+    if url.is_empty() {
+        None
+    } else {
+        Some(url.to_string())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AuthApi {
+    base_url: String,
+    agent: ureq::Agent,
+}
+
+impl AuthApi {
+    pub fn new(base_url: impl Into<String>) -> Self {
+        let base_url = base_url.into().trim_end_matches('/').to_string();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            // Đọc body của 4xx để lấy mã lỗi thay vì chỉ có status.
+            .http_status_as_error(false)
+            .timeout_global(Some(TIMEOUT))
+            .build()
+            .into();
+
+        Self { base_url, agent }
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    pub fn health(&self) -> Result<()> {
+        let (status, text) = self.get("/healthz", None)?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn register(&self, email: &str, password: &str, display_name: Option<&str>) -> Result<()> {
+        let (status, text) = self.post(
+            "/auth/register",
+            &serde_json::json!({
+                "email": email,
+                "password": password,
+                "displayName": display_name,
+            }),
+            None,
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn verify(&self, token: &str) -> Result<()> {
+        let (status, text) =
+            self.post("/auth/verify", &serde_json::json!({ "token": token }), None)?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn login(
+        &self,
+        email: &str,
+        password: &str,
+        device_name: Option<&str>,
+    ) -> Result<LoginResult> {
+        let (status, text) = self.post(
+            "/auth/login",
+            &serde_json::json!({
+                "email": email,
+                "password": password,
+                "deviceName": device_name,
+            }),
+            None,
+        )?;
+        parse(status, &text)
+    }
+
+    pub fn refresh(&self, refresh_token: &str) -> Result<RefreshResult> {
+        let (status, text) = self.post(
+            "/auth/refresh",
+            &serde_json::json!({ "refreshToken": refresh_token }),
+            None,
+        )?;
+        parse(status, &text)
+    }
+
+    pub fn logout(&self, access_token: &str) -> Result<()> {
+        let (status, text) =
+            self.post("/auth/logout", &serde_json::json!({}), Some(access_token))?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn forgot(&self, email: &str) -> Result<()> {
+        let (status, text) = self.post(
+            "/auth/password/forgot",
+            &serde_json::json!({ "email": email }),
+            None,
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn reset(&self, token: &str, password: &str) -> Result<()> {
+        let (status, text) = self.post(
+            "/auth/password/reset",
+            &serde_json::json!({ "token": token, "password": password }),
+            None,
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn me(&self, access_token: &str) -> Result<AuthUser> {
+        let (status, text) = self.get("/me", Some(access_token))?;
+        parse(status, &text)
+    }
+
+    pub fn devices(&self, access_token: &str) -> Result<Vec<DeviceInfo>> {
+        let (status, text) = self.get("/me/devices", Some(access_token))?;
+        let parsed: DevicesResult = parse(status, &text)?;
+        Ok(parsed.devices)
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base_url, path)
+    }
+
+    fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+        access: Option<&str>,
+    ) -> Result<(u16, String)> {
+        let mut request = self
+            .agent
+            .post(self.url(path))
+            .header("content-type", "application/json");
+        if let Some(token) = access {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let response = request.send_json(body).map_err(network_error)?;
+        read(response)
+    }
+
+    fn get(&self, path: &str, access: Option<&str>) -> Result<(u16, String)> {
+        let mut request = self.agent.get(self.url(path));
+        if let Some(token) = access {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let response = request.call().map_err(network_error)?;
+        read(response)
+    }
+}
+
+fn read(response: ureq::http::Response<ureq::Body>) -> Result<(u16, String)> {
+    let status = response.status().as_u16();
+    let text = response.into_body().read_to_string().unwrap_or_default();
+    Ok((status, text))
+}
+
+fn network_error(err: ureq::Error) -> AppError {
+    AppError::Network(err.to_string())
+}
+
+fn parse<T: DeserializeOwned>(status: u16, text: &str) -> Result<T> {
+    if (200..300).contains(&status) {
+        serde_json::from_str(text)
+            .map_err(|e| AppError::Unsupported(format!("phản hồi API không đọc được: {e}")))
+    } else {
+        Err(status_error(status, text))
+    }
+}
+
+fn status_error(status: u16, text: &str) -> AppError {
+    let code = serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+        .unwrap_or_else(|| format!("http_{status}"));
+
+    match status {
+        401 => AppError::Auth(code),
+        429 => AppError::RateLimited,
+        400 | 422 => AppError::InvalidInput(code),
+        _ => AppError::Unsupported(format!("api {status}: {code}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// Server một lần: trả đúng 1 response, trả lại request thô để assert.
+    fn mock_server(status: u16, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 8192];
+            let read = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..read]).to_string();
+            let response = format!(
+                "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("write");
+            request
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn login_parses_tokens_and_user() {
+        let body = r#"{"accessToken":"acc","refreshToken":"ref","user":{"id":"u1","email":"a@b.c","displayName":null,"verified":true,"createdAt":1}}"#;
+        let (base, handle) = mock_server(200, body);
+        let api = AuthApi::new(base);
+
+        let result = api
+            .login("a@b.c", "mat-khau-123", Some("pc"))
+            .expect("login");
+        assert_eq!(result.access_token, "acc");
+        assert_eq!(result.refresh_token, "ref");
+        assert!(result.user.verified);
+
+        let request = handle.join().expect("join");
+        assert!(
+            request.starts_with("POST /auth/login "),
+            "request: {request}"
+        );
+        assert!(request.contains("\"deviceName\":\"pc\""));
+    }
+
+    #[test]
+    fn maps_401_to_auth_error_code() {
+        let (base, handle) = mock_server(401, r#"{"error":"invalid_credentials"}"#);
+        let api = AuthApi::new(base);
+
+        let err = api
+            .login("a@b.c", "sai-mat-khau-1", None)
+            .expect_err("phải lỗi");
+        assert_eq!(err.code(), "auth");
+        assert!(err.to_string().contains("invalid_credentials"));
+        handle.join().expect("join");
+    }
+
+    #[test]
+    fn maps_429_to_rate_limited() {
+        let (base, handle) = mock_server(429, r#"{"error":"rate_limited"}"#);
+        let api = AuthApi::new(base);
+
+        let err = api
+            .login("a@b.c", "mat-khau-123", None)
+            .expect_err("phải lỗi");
+        assert_eq!(err.code(), "rate_limited");
+        handle.join().expect("join");
+    }
+
+    #[test]
+    fn me_sends_bearer_token() {
+        let body =
+            r#"{"id":"u1","email":"a@b.c","displayName":"An","verified":false,"createdAt":7}"#;
+        let (base, handle) = mock_server(200, body);
+        let api = AuthApi::new(base);
+
+        let user = api.me("token-abc").expect("me");
+        assert_eq!(user.display_name.as_deref(), Some("An"));
+
+        let request = handle.join().expect("join");
+        assert!(request.starts_with("GET /me "), "request: {request}");
+        assert!(
+            request
+                .to_lowercase()
+                .contains("authorization: bearer token-abc"),
+            "request: {request}"
+        );
+    }
+
+    #[test]
+    fn connection_refused_is_network_error() {
+        // Lấy một cổng rồi đóng ngay → không ai listen.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        drop(listener);
+
+        let api = AuthApi::new(format!("http://{addr}"));
+        let err = api.health().expect_err("phải lỗi mạng");
+        assert_eq!(err.code(), "network");
+    }
+}

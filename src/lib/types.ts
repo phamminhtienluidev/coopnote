@@ -51,6 +51,31 @@ export interface TablePage {
   rows: TableRow[];
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string | null;
+  verified: boolean;
+  createdAt: number;
+}
+
+export interface AuthState {
+  backendConfigured: boolean;
+  baseUrl?: string;
+  signedIn: boolean;
+  needsVerification: boolean;
+  user?: AuthUser;
+}
+
+export interface AuthDevice {
+  id: string;
+  deviceName: string | null;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+  current: boolean;
+}
+
 export interface GitStatus {
   isRepo: boolean;
   changed: number;

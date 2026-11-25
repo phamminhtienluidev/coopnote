@@ -8,9 +8,11 @@ import { StatusBar } from "@/features/sync/StatusBar";
 import { TableView } from "@/features/table/TableView";
 import { KanbanView } from "@/features/kanban/KanbanView";
 import { HistoryPanel } from "@/features/git/HistoryPanel";
+import { AuthGate } from "@/features/auth/AuthGate";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
 import { pickVaultDirectory } from "@/lib/dialog";
 import type {
+  AuthState,
   EditorChange,
   GitStatus,
   NoteDoc,
@@ -19,20 +21,9 @@ import type {
   VaultInfo,
 } from "@/lib/types";
 import { htmlToMd } from "@/features/editor/markdown-io";
+import { errInfo } from "@/lib/errors";
 
 type Theme = "light" | "dark";
-
-/** Lỗi từ Rust được serialize thành { code, message, hint }. */
-function errInfo(err: unknown): { code?: string; message: string } {
-  if (err && typeof err === "object") {
-    const e = err as { code?: unknown; message?: unknown };
-    return {
-      code: typeof e.code === "string" ? e.code : undefined,
-      message: typeof e.message === "string" ? e.message : String(err),
-    };
-  }
-  return { message: err instanceof Error ? err.message : String(err) };
-}
 
 const AUTOSAVE_MS = 800;
 /** Bỏ qua event watcher do chính app vừa ghi (tránh reset con trỏ). */
@@ -70,6 +61,7 @@ export function App() {
   const autoCommit = useRef<number | undefined>(undefined);
   const searchTimer = useRef<number | undefined>(undefined);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [auth, setAuth] = useState<AuthState | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const timer = useRef<number | undefined>(undefined);
@@ -150,6 +142,25 @@ export function App() {
       setSaveError(err instanceof Error ? err.message : String(err));
     }
   }, [loadVault]);
+
+  // Trạng thái đăng nhập: có backend cấu hình thì bắt buộc login (ADR-016),
+  // chưa cấu hình thì chạy local.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const state = await ipc.authState();
+        if (!cancelled) setAuth(state);
+      } catch {
+        if (!cancelled) {
+          setAuth({ backendConfigured: false, signedIn: false, needsVerification: false });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -473,6 +484,20 @@ export function App() {
 
   const mode = isTauri() ? "tauri" : "browser";
 
+  if (auth === null) {
+    return (
+      <div className="auth-screen" role="status" aria-live="polite">
+        <div className="auth-card">
+          <span className="auth-sub">Đang kiểm tra đăng nhập…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (auth.backendConfigured && !auth.signedIn) {
+    return <AuthGate state={auth} onChanged={setAuth} />;
+  }
+
   return (
     <>
       <a className="skip-link" href="#main-doc">
@@ -585,6 +610,16 @@ export function App() {
           onEnableHistory={() => void enableHistory()}
           onCommit={() => void commitNow()}
           onOpenHistory={() => setHistoryOpen(true)}
+          auth={auth}
+          onLogout={() => {
+            void (async () => {
+              try {
+                setAuth(await ipc.authLogout());
+              } catch (err) {
+                setSaveError(errInfo(err).message);
+              }
+            })();
+          }}
         />
       </div>
 

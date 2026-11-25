@@ -7,7 +7,7 @@ import {
   Save,
   ShieldCheck,
 } from "lucide-react";
-import type { GitStatus, SyncStatus } from "@/lib/types";
+import type { AuthState, GitStatus, SyncStatus } from "@/lib/types";
 
 const LABELS: Record<SyncStatus["state"], string> = {
   local: "Chỉ trên máy này",
@@ -51,6 +51,8 @@ interface Props {
   git: GitStatus | null;
   committing: boolean;
   canShowHistory: boolean;
+  auth: AuthState | null;
+  onLogout: () => void;
   onEnableHistory: () => void;
   onCommit: () => void;
   onOpenHistory: () => void;
@@ -63,6 +65,8 @@ export function StatusBar({
   git,
   committing,
   canShowHistory,
+  auth,
+  onLogout,
   onEnableHistory,
   onCommit,
   onOpenHistory,
@@ -123,6 +127,22 @@ export function StatusBar({
               Bật lịch sử phiên bản
             </button>
           )}
+        </span>
+      ) : null}
+
+      {auth?.signedIn && auth.user ? (
+        <span className="ml-3 flex items-center gap-1.5">
+          <span className="truncate" style={{ maxWidth: 160 }} title={auth.user.email}>
+            {auth.user.email}
+          </span>
+          {auth.needsVerification ? (
+            <span style={{ color: "#d97706" }} title="Chưa xác nhận email">
+              chưa xác nhận
+            </span>
+          ) : null}
+          <button type="button" className="statusbar-btn" onClick={onLogout} title="Đăng xuất">
+            Đăng xuất
+          </button>
         </span>
       ) : null}
 

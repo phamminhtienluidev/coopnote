@@ -1,5 +1,6 @@
 use crate::state::AppState;
-use coopnote_core::auth::{self, AuthStatus};
+use coopnote_core::auth;
+use coopnote_core::auth::api::{AuthUser, DeviceInfo};
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
 use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
@@ -335,9 +336,199 @@ pub fn sync_status(state: State<'_, AppState>) -> Result<SyncStatus> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// M5.5 — Đăng nhập (backend chỉ giữ danh tính, không giữ nội dung note)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStateDto {
+    /// Có `COOPNOTE_API_URL` không. Không có → app chạy local, không đăng nhập được.
+    pub backend_configured: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    pub signed_in: bool,
+    pub needs_verification: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<AuthUser>,
+}
+
+fn auth_dto(auth: &crate::state::AuthState) -> AuthStateDto {
+    AuthStateDto {
+        backend_configured: auth.api.is_some(),
+        base_url: auth.api.as_ref().map(|api| api.base_url().to_string()),
+        signed_in: auth.access.is_some() && auth.user.is_some(),
+        needs_verification: auth.user.as_ref().is_some_and(|user| !user.verified),
+        user: auth.user.clone(),
+    }
+}
+
+fn lock_auth<'a>(
+    state: &'a State<'_, AppState>,
+) -> Result<std::sync::MutexGuard<'a, crate::state::AuthState>> {
+    state
+        .auth
+        .lock()
+        .map_err(|_| AppError::Unsupported("auth state bị poison".into()))
+}
+
+fn require_api(auth: &crate::state::AuthState) -> Result<coopnote_core::auth::api::AuthApi> {
+    auth.api.clone().ok_or_else(|| {
+        AppError::Unsupported("chưa cấu hình backend: đặt COOPNOTE_API_URL rồi mở lại app".into())
+    })
+}
+
+/// Khôi phục phiên từ refresh token trong keyring (nếu có).
+fn restore_session(state: &AppState) -> Result<()> {
+    let mut auth = state
+        .auth
+        .lock()
+        .map_err(|_| AppError::Unsupported("auth state bị poison".into()))?;
+    if auth.user.is_some() && auth.access.is_some() {
+        return Ok(());
+    }
+    let Some(api) = auth.api.clone() else {
+        return Ok(());
+    };
+    let Some(refresh) = state.secrets.get(auth::REFRESH_KEY)? else {
+        return Ok(());
+    };
+
+    match api.refresh(&refresh) {
+        Ok(result) => {
+            state
+                .secrets
+                .set(auth::REFRESH_KEY, &result.refresh_token)?;
+            let user = api.me(&result.access_token)?;
+            auth.access = Some(result.access_token);
+            auth.user = Some(user);
+            Ok(())
+        }
+        // Refresh chết (hết hạn / bị thu hồi) → coi như chưa đăng nhập.
+        Err(AppError::Auth(_)) => {
+            let _ = state.secrets.delete(auth::REFRESH_KEY);
+            Ok(())
+        }
+        Err(err) => Err(err),
+    }
+}
+
 #[tauri::command]
-pub fn auth_status(state: State<'_, AppState>) -> AuthStatus {
-    auth::current_status(state.secrets.as_ref())
+pub fn auth_state(state: State<'_, AppState>) -> Result<AuthStateDto> {
+    restore_session(&state)?;
+    let auth = lock_auth(&state)?;
+    Ok(auth_dto(&auth))
+}
+
+/// Kiểm tra backend có sống không (dùng cho màn đăng nhập).
+#[tauri::command]
+pub fn auth_check_backend(state: State<'_, AppState>) -> Result<bool> {
+    let auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    api.health()?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn auth_register(
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+    display_name: Option<String>,
+) -> Result<AuthStateDto> {
+    let mut auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    api.register(&email, &password, display_name.as_deref())?;
+    Ok(auth_dto(&auth))
+}
+
+#[tauri::command]
+pub fn auth_login(
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+    device_name: Option<String>,
+) -> Result<AuthStateDto> {
+    let mut auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    let result = api.login(&email, &password, device_name.as_deref())?;
+
+    state
+        .secrets
+        .set(auth::REFRESH_KEY, &result.refresh_token)?;
+    auth.access = Some(result.access_token);
+    auth.user = Some(result.user);
+    Ok(auth_dto(&auth))
+}
+
+#[tauri::command]
+pub fn auth_verify(state: State<'_, AppState>, token: String) -> Result<AuthStateDto> {
+    let mut auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    api.verify(&token)?;
+
+    if let Some(access) = auth.access.clone() {
+        if let Ok(user) = api.me(&access) {
+            auth.user = Some(user);
+        }
+    }
+    Ok(auth_dto(&auth))
+}
+
+#[tauri::command]
+pub fn auth_logout(state: State<'_, AppState>) -> Result<AuthStateDto> {
+    let mut auth = lock_auth(&state)?;
+    if let (Some(api), Some(access)) = (auth.api.clone(), auth.access.clone()) {
+        // Mất mạng vẫn phải đăng xuất local.
+        let _ = api.logout(&access);
+    }
+    let _ = state.secrets.delete(auth::REFRESH_KEY);
+    auth.access = None;
+    auth.user = None;
+    Ok(auth_dto(&auth))
+}
+
+#[tauri::command]
+pub fn auth_forgot(state: State<'_, AppState>, email: String) -> Result<()> {
+    let auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    api.forgot(&email)
+}
+
+#[tauri::command]
+pub fn auth_reset(
+    state: State<'_, AppState>,
+    token: String,
+    password: String,
+) -> Result<AuthStateDto> {
+    let mut auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    api.reset(&token, &password)?;
+
+    // Reset thu hồi mọi session phía server → local cũng phải đăng xuất.
+    let _ = state.secrets.delete(auth::REFRESH_KEY);
+    auth.access = None;
+    auth.user = None;
+    Ok(auth_dto(&auth))
+}
+
+#[tauri::command]
+pub fn auth_me(state: State<'_, AppState>) -> Result<AuthStateDto> {
+    restore_session(&state)?;
+    let auth = lock_auth(&state)?;
+    Ok(auth_dto(&auth))
+}
+
+#[tauri::command]
+pub fn auth_devices(state: State<'_, AppState>) -> Result<Vec<DeviceInfo>> {
+    restore_session(&state)?;
+    let auth = lock_auth(&state)?;
+    let api = require_api(&auth)?;
+    let access = auth
+        .access
+        .clone()
+        .ok_or_else(|| AppError::Auth("unauthorized".into()))?;
+    api.devices(&access)
 }
 
 /// Guard của editor: markdown này có round-trip sạch qua dialect không?

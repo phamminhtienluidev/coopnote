@@ -2,7 +2,7 @@
 name = "coopnote-core"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.85"
 description = "Lõi local-first: vault, markdown dialect, auth store. Không phụ thuộc Tauri."
 
 [dependencies]
@@ -12,6 +12,8 @@ notify = "8.2.0"
 notify-debouncer-full = "0.6.0"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+ureq = { version = "3.5.2", features = ["json"] }
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 serde_json = "1"
 
 [dev-dependencies]

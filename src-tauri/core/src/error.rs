@@ -12,6 +12,14 @@ pub enum AppError {
     Database(String),
     /// File đã bị sửa bên ngoài app trong lúc đang mở → không ghi đè.
     Conflict(String),
+    /// Sai thông tin đăng nhập / token hết hiệu lực (backend trả 401).
+    Auth(String),
+    /// Backend chặn vì quá nhiều lần thử (429).
+    RateLimited,
+    /// Không kết nối được backend.
+    Network(String),
+    /// Dữ liệu gửi lên không hợp lệ (backend trả 400/422).
+    InvalidInput(String),
 }
 
 impl AppError {
@@ -24,6 +32,10 @@ impl AppError {
             AppError::Unsupported(_) => "unsupported",
             AppError::Database(_) => "db",
             AppError::Conflict(_) => "conflict",
+            AppError::Auth(_) => "auth",
+            AppError::RateLimited => "rate_limited",
+            AppError::Network(_) => "network",
+            AppError::InvalidInput(_) => "invalid_input",
         }
     }
 
@@ -38,6 +50,10 @@ impl AppError {
             AppError::Conflict(_) => Some(
                 "File đã bị sửa bên ngoài app. Chọn Tải bản trên đĩa hoặc Ghi đè bằng bản của bạn.",
             ),
+            AppError::Auth(_) => Some("Kiểm tra lại email/mật khẩu."),
+            AppError::RateLimited => Some("Thử lại sau ít phút."),
+            AppError::Network(_) => Some("Kiểm tra kết nối mạng tới server coopnote."),
+            AppError::InvalidInput(_) => None,
         }
     }
 }
@@ -52,6 +68,10 @@ impl fmt::Display for AppError {
             AppError::Unsupported(what) => write!(f, "chưa hỗ trợ: {what}"),
             AppError::Database(e) => write!(f, "lỗi database: {e}"),
             AppError::Conflict(p) => write!(f, "file đã bị sửa bên ngoài: {p}"),
+            AppError::Auth(code) => write!(f, "đăng nhập thất bại: {code}"),
+            AppError::RateLimited => write!(f, "quá nhiều lần thử, tạm khoá"),
+            AppError::Network(e) => write!(f, "lỗi mạng: {e}"),
+            AppError::InvalidInput(what) => write!(f, "dữ liệu không hợp lệ: {what}"),
         }
     }
 }

@@ -1,4 +1,6 @@
 import type {
+  AuthDevice,
+  AuthState,
   Backlink,
   CommitInfo,
   GitStatus,
@@ -13,6 +15,8 @@ import type {
   VaultInfo,
 } from "./types";
 import {
+  mockAuthState,
+  mockAuthDevices,
   mockBacklinks,
   mockCommit,
   mockGitStatus,
@@ -121,6 +125,47 @@ export const ipc = {
 
   gitRestore(path: string, commit: string): Promise<void> {
     return isTauri() ? invoke("git_restore", { path, commit }) : Promise.resolve();
+  },
+
+  // --- Đăng nhập (M5.5) ---
+  authState(): Promise<AuthState> {
+    return isTauri() ? invoke("auth_state") : Promise.resolve(mockAuthState());
+  },
+
+  authCheckBackend(): Promise<boolean> {
+    return isTauri() ? invoke("auth_check_backend") : Promise.resolve(false);
+  },
+
+  authRegister(email: string, password: string, displayName?: string): Promise<AuthState> {
+    return isTauri()
+      ? invoke("auth_register", { email, password, displayName: displayName ?? null })
+      : Promise.resolve(mockAuthState());
+  },
+
+  authLogin(email: string, password: string, deviceName?: string): Promise<AuthState> {
+    return isTauri()
+      ? invoke("auth_login", { email, password, deviceName: deviceName ?? null })
+      : Promise.resolve(mockAuthState());
+  },
+
+  authVerify(token: string): Promise<AuthState> {
+    return isTauri() ? invoke("auth_verify", { token }) : Promise.resolve(mockAuthState());
+  },
+
+  authLogout(): Promise<AuthState> {
+    return isTauri() ? invoke("auth_logout") : Promise.resolve(mockAuthState());
+  },
+
+  authForgot(email: string): Promise<void> {
+    return isTauri() ? invoke("auth_forgot", { email }) : Promise.resolve();
+  },
+
+  authReset(token: string, password: string): Promise<AuthState> {
+    return isTauri() ? invoke("auth_reset", { token, password }) : Promise.resolve(mockAuthState());
+  },
+
+  authDevices(): Promise<AuthDevice[]> {
+    return isTauri() ? invoke("auth_devices") : Promise.resolve(mockAuthDevices());
   },
 
   indexStatus(): Promise<IndexStatus> {

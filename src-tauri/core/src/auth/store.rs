@@ -9,6 +9,48 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<()>;
 }
 
+/// Lưu refresh token trong OS keyring (Windows Credential Manager / macOS Keychain /
+/// Secret Service trên Linux). Không có test tự động: CI headless không có keyring.
+pub struct KeyringStore {
+    service: String,
+}
+
+impl KeyringStore {
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+
+    fn entry(&self, key: &str) -> Result<keyring::Entry> {
+        keyring::Entry::new(&self.service, key)
+            .map_err(|e| AppError::Unsupported(format!("keyring: {e}")))
+    }
+}
+
+impl SecretStore for KeyringStore {
+    fn set(&self, key: &str, secret: &str) -> Result<()> {
+        self.entry(key)?
+            .set_password(secret)
+            .map_err(|e| AppError::Unsupported(format!("keyring: {e}")))
+    }
+
+    fn get(&self, key: &str) -> Result<Option<String>> {
+        match self.entry(key)?.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(AppError::Unsupported(format!("keyring: {e}"))),
+        }
+    }
+
+    fn delete(&self, key: &str) -> Result<()> {
+        match self.entry(key)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(AppError::Unsupported(format!("keyring: {e}"))),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct MemoryStore {
     inner: std::sync::Mutex<std::collections::HashMap<String, String>>,

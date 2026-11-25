@@ -1,3 +1,4 @@
+pub mod api;
 pub mod store;
 
 use serde::Serialize;
@@ -12,6 +13,8 @@ pub struct AuthStatus {
 }
 
 pub const TOKEN_KEY: &str = "github.token";
+pub const REFRESH_KEY: &str = "auth.refresh";
+pub const KEYRING_SERVICE: &str = "app.coopnote.desktop";
 
 pub fn current_status(secrets: &dyn store::SecretStore) -> AuthStatus {
     let has_token = secrets

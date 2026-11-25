@@ -1,4 +1,10 @@
-import type { Backlink, CommitInfo, GitStatus, IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
+import type {
+  AuthDevice,
+  AuthState,
+  Backlink,
+  CommitInfo,
+  GitStatus,
+  IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
 
 /**
  * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
@@ -291,3 +297,15 @@ export const mockSyncStatus: SyncStatus = {
   state: "local",
   message: "chưa cấu hình remote",
 };
+// --- Auth giả lập cho browser dev: backend chưa cấu hình → app chạy local ---
+export function mockAuthState(): AuthState {
+  return {
+    backendConfigured: false,
+    signedIn: false,
+    needsVerification: false,
+  };
+}
+
+export function mockAuthDevices(): AuthDevice[] {
+  return [];
+}
