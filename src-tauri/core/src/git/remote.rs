@@ -586,7 +586,12 @@ mod tests {
         b.abort_merge().expect("abort");
         assert!(!b.merge_in_progress());
         let content = fs::read_to_string(f.b.join("shared.md")).expect("read");
-        assert_eq!(content, "# B\n", "phải quay về bản local trước merge");
+        // Windows runner có core.autocrlf → nội dung checkout là CRLF.
+        assert_eq!(
+            content.replace("\r\n", "\n"),
+            "# B\n",
+            "phải quay về bản local trước merge"
+        );
         assert_eq!(b.status().expect("status").changed, 0);
     }
 
