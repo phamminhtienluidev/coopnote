@@ -260,14 +260,50 @@ GitHub App đã dùng cho team. Backend chỉ bind `installation_id` + mint toke
 
 ---
 
-## Câu hỏi còn mở
+## ADR-018 · Lưu note có kiểm tra file bị sửa bên ngoài
+
+**Trạng thái:** Đã chốt (2026-11-25)
+
+**Quyết định:** `note_save` nhận `baseHash` (hash nội dung lúc UI đọc file). Rust so với file
+trên đĩa; khác (hoặc file đã bị xoá/đổi tên) → trả `AppError::Conflict` và **không ghi gì**.
+UI hiện banner 2 lựa chọn: *Tải bản trên đĩa* hoặc *Ghi đè bằng bản của tôi*; autosave dừng
+cho tới khi người dùng chọn.
+
+**Lý do:** trước đây app chỉ cảnh báo bằng chữ rồi vẫn ghi đè ở lần autosave kế tiếp — mất
+thay đổi người dùng vừa sửa bằng Obsidian/Notepad/git pull.
+
+**Hệ quả:**
+- Không có đường code nào tự ghi đè khi hash lệch (`baseHash: null` chỉ xuất hiện khi người
+  dùng bấm *Ghi đè*).
+- Hash là FNV-1a (không phải bảo mật, chỉ phát hiện thay đổi) → sau này sync có thể đổi sang
+  blob SHA-1 của Git mà không đổi giao diện.
+
+---
+
+## ADR-019 · Tự phục hồi `index.lock` mồ côi của Git
+
+**Trạng thái:** Đã chốt (2026-11-25) — bắt buộc sau khi chaos 100× `kill -9` phát hiện lỗi
+
+**Quyết định:** `commit_all` gặp lỗi lock thì chờ writer thật tối đa **5s**; nếu file `.lock` trong
+`.git` (`index.lock`, `HEAD.lock`, `packed-refs.lock`, `refs/**/*.lock`) đã cũ hơn **2s** thì coi là
+mồ côi, xoá và thử lại.
+
+**Lý do:** app bị SIGKILL giữa lúc commit để lại lock; nếu không dọn, **mọi commit sau đó fail vĩnh
+viễn** — người dùng mất tính năng lịch sử mà không hiểu vì sao. Chaos 100 lần tái hiện được **hai**
+lỗi này ngay trên CI: `the index is locked`, rồi `failed to lock file '.../refs/heads/master.lock'`.
+
+**Rủi ro chấp nhận:** hai instance coopnote cùng mở một vault, instance A giữ lock > 2s (index
+lớn) thì B có thể xoá lock của A. Xác suất thấp (ghi index 500 file < 100ms) và hậu quả chỉ là
+một lần commit phải làm lại; đổi lại là app luôn tự hồi phục sau crash.
+
+---
 
 | # | Câu hỏi | Ảnh hưởng | Khi nào cần chốt |
 |---|---|---|---|
 | Q1 | Có cần tương thích ngược với vault Obsidian có sẵn (`.obsidian/`, asset path, key frontmatter) không? | Rất lớn — đổi từ M1 | Trước M1 |
 | Q2 | ~~Tên sản phẩm~~ → **đã chốt: coopnote** (ADR-014) | — | Xong |
 | Q3 | Windows-only v1 hay 3 OS ngay? | CI + đóng gói, giảm ~20% công | Trước M8 |
-| Q4 | Auto-commit mặc định bật hay tắt? | UX + số commit rác | Trước M5 |
+| Q4 | ~~Auto-commit mặc định bật hay tắt?~~ → **đã chốt: bật sau khi người dùng bật lịch sử; debounce 20s sau lần lưu cuối** | UX + số commit rác | Xong (M5) |
 | Q5 | Cho phép mở nhiều vault cùng lúc ở v1? | State management | Trước M2 |
 | **B1** | Backend: **TypeScript (Cloudflare Workers, $0)** hay **Rust (axum + VPS, ~$5/th)**? | Ngôn ngữ, chi phí, tốc độ làm | Trước M5.5 |
 | **B2** | Verify email có chặn dùng app, hay chỉ chặn tạo team? | UX đăng ký | Trước M5.5 |

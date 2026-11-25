@@ -20,7 +20,7 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kiến trúc, tech stack, data model, IPC, ngân sách hiệu năng |
 | [docs/BACKEND.md](docs/BACKEND.md) | Spec backend: auth, team, invite, GitHub App, mint token, bảo mật |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Lộ trình M0 → M9 + M5.5/M6a-c, test gate từng mốc |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | 17 ADR + câu hỏi còn mở |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 19 ADR + câu hỏi còn mở |
 | [docs/PHASE-0.md](docs/PHASE-0.md) | Báo cáo Phase 0 kèm kết quả kiểm chứng |
 | [docs/M1.md](docs/M1.md) | Báo cáo M1: editor, watcher, round-trip, bug đã sửa |
 | [docs/M2.md](docs/M2.md) | Báo cáo M2: index SQLite, sync incremental, rebuild |

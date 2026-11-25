@@ -108,15 +108,15 @@ impl GitRepo {
 
     /// Commit toàn bộ thay đổi (tôn trọng `.gitignore`). Trả `None` nếu không có gì đổi.
     ///
-    /// Tự phục hồi `index.lock` mồ côi: app bị SIGKILL giữa lúc commit để lại lock,
-    /// nếu gặp lock cũ hơn [`STALE_LOCK_AFTER`] thì xoá và thử lại (tối đa [`LOCK_WAIT`]).
+    /// Tự phục hồi lock mồ côi (`index.lock`, `refs/**/*.lock`…) do app bị SIGKILL giữa
+    /// lúc commit: lock cũ hơn [`STALE_LOCK_AFTER`] thì xoá và thử lại (tối đa [`LOCK_WAIT`]).
     pub fn commit_all(&self, message: &str) -> Result<Option<String>> {
         let deadline = std::time::Instant::now() + LOCK_WAIT;
         loop {
             match self.commit_all_once(message) {
                 Ok(done) => return Ok(done),
-                Err(AppError::Unsupported(detail)) if detail.contains("index is locked") => {
-                    if self.clear_index_lock_if_stale(STALE_LOCK_AFTER)? {
+                Err(AppError::Unsupported(detail)) if detail.contains("lock") => {
+                    if self.clear_stale_locks(STALE_LOCK_AFTER)? {
                         continue;
                     }
                     if std::time::Instant::now() >= deadline {
@@ -129,26 +129,26 @@ impl GitRepo {
         }
     }
 
-    /// Xoá `.git/index.lock` nếu nó đã cũ hơn `min_age`. Trả `true` nếu đã xoá.
-    fn clear_index_lock_if_stale(&self, min_age: std::time::Duration) -> Result<bool> {
-        let lock = self.repo.path().join("index.lock");
-        let Ok(meta) = std::fs::metadata(&lock) else {
-            return Ok(false);
-        };
-        let Ok(modified) = meta.modified() else {
-            return Ok(false);
-        };
-        let age = std::time::SystemTime::now()
-            .duration_since(modified)
-            .unwrap_or_default();
-        if age < min_age {
-            return Ok(false);
+    /// Xoá các file `.lock` mồ côi trong `.git`. Trả `true` nếu đã xoá ít nhất một file.
+    ///
+    /// Chỉ đụng file cũ hơn `min_age`: writer thật của libgit2 giữ lock tính bằng mili giây,
+    /// nên lock còn mới phải được coi là của process khác.
+    fn clear_stale_locks(&self, min_age: std::time::Duration) -> Result<bool> {
+        let git_dir = self.repo.path();
+        let mut targets = vec![
+            git_dir.join("index.lock"),
+            git_dir.join("HEAD.lock"),
+            git_dir.join("packed-refs.lock"),
+        ];
+        collect_lock_files(&git_dir.join("refs"), &mut targets, 0);
+
+        let mut removed = false;
+        for lock in targets {
+            if remove_if_stale(&lock, min_age)? {
+                removed = true;
+            }
         }
-        match std::fs::remove_file(&lock) {
-            Ok(()) => Ok(true),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(err) => Err(AppError::Io(err)),
-        }
+        Ok(removed)
     }
 
     fn commit_all_once(&self, message: &str) -> Result<Option<String>> {
@@ -296,6 +296,50 @@ impl GitRepo {
             .signature()
             .or_else(|_| Signature::now(DEFAULT_NAME, DEFAULT_EMAIL))
             .map_err(git_err)
+    }
+}
+
+/// Thu các file `*.lock` dưới `.git/refs` (refs có thể lồng: refs/heads/team/x).
+fn collect_lock_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            collect_lock_files(&path, out, depth + 1);
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext == std::ffi::OsStr::new("lock"))
+        {
+            out.push(path);
+        }
+    }
+}
+
+fn remove_if_stale(path: &Path, min_age: std::time::Duration) -> Result<bool> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Ok(false);
+    };
+    let Ok(modified) = meta.modified() else {
+        return Ok(false);
+    };
+    let age = std::time::SystemTime::now()
+        .duration_since(modified)
+        .unwrap_or_default();
+    if age < min_age {
+        return Ok(false);
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(AppError::Io(err)),
     }
 }
 
@@ -501,11 +545,44 @@ mod tests {
         fs::write(&lock, "writer đang chạy").expect("lock");
 
         // Lock vừa tạo → phải coi là của process khác, không xoá.
-        assert!(!repo
-            .clear_index_lock_if_stale(STALE_LOCK_AFTER)
-            .expect("check"));
+        assert!(!repo.clear_stale_locks(STALE_LOCK_AFTER).expect("check"));
         assert!(lock.exists(), "không được xoá lock còn mới");
         fs::remove_file(&lock).expect("dọn");
+    }
+
+    #[test]
+    fn stale_ref_lock_from_crash_is_recovered() {
+        let dir = vault(&[("a.md", "a\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        repo.commit_all("v1").expect("commit").expect("có");
+
+        // Kill đúng lúc cập nhật ref → còn refs/heads/<branch>.lock.
+        let branch = repo
+            .status()
+            .expect("status")
+            .branch
+            .expect("phải có branch");
+        let ref_lock = dir
+            .path()
+            .join(".git/refs/heads")
+            .join(format!("{branch}.lock"));
+        fs::write(&ref_lock, "stale").expect("ref lock");
+        let file = fs::File::options()
+            .write(true)
+            .open(&ref_lock)
+            .expect("open");
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(30))
+            .expect("set mtime");
+        drop(file);
+
+        fs::write(dir.path().join("a.md"), "a2\n").expect("write");
+        let oid = repo
+            .commit_all("v2")
+            .expect("phải dọn lock của ref và commit được")
+            .expect("có commit");
+        assert_eq!(oid.len(), 40);
+        assert!(!ref_lock.exists(), "lock của ref phải bị dọn");
+        assert_eq!(repo.log(10).expect("log").len(), 2);
     }
 
     #[test]
