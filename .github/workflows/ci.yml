@@ -85,3 +85,43 @@ jobs:
           count=$(find fixtures/vault-small -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -name '.*' | wc -l)
           echo "md files: $count"
           test "$count" -eq 23
+
+  chaos:
+    name: chaos (kill -9 + git fsck)
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài dependency hệ thống
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Build binary
+        run: cargo build
+
+      # Giết app giữa lúc đang commit 15 lần, rồi kiểm tra repo.
+      - name: Chaos (kill -9 giữa commit)
+        run: |
+          set -u
+          V=$(mktemp -d)
+          BIN="$PWD/target/debug/coopnote"
+          for i in $(seq 1 15); do
+            timeout -s KILL "0.$((RANDOM % 9 + 1))" "$BIN" --git-chaos "$V" 100000 >/dev/null 2>&1 || true
+          done
+          # một lần chạy trọn vẹn để chắc chắn repo có commit
+          "$BIN" --git-chaos "$V" 30
+          echo "--- git fsck ---"
+          git -C "$V" fsck --full --strict
+          echo "--- commits ---"
+          git -C "$V" log --oneline | wc -l
+          git -C "$V" status --short

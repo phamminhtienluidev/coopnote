@@ -47,5 +47,28 @@ fn main() {
         }
     }
 
+    // Gate chaos trên CI: `coopnote --git-chaos <vault> <iterations>`
+    if let Some(pos) = args.iter().position(|a| a == "--git-chaos") {
+        let vault = args.get(pos + 1).cloned().unwrap_or_default();
+        let iterations: u32 = args
+            .get(pos + 2)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(200);
+        if vault.is_empty() {
+            eprintln!("dùng: coopnote --git-chaos <vault> [iterations]");
+            std::process::exit(2);
+        }
+        match coopnote_lib::commands::git_chaos(&vault, iterations) {
+            Ok(n) => {
+                println!("committed={n}");
+                std::process::exit(0);
+            }
+            Err(err) => {
+                eprintln!("chaos thất bại: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     coopnote_lib::run();
 }

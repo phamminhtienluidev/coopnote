@@ -486,3 +486,24 @@ pub fn git_integrity(state: State<'_, AppState>) -> Result<usize> {
     let root = vault_root(&state)?;
     GitRepo::open(&root)?.integrity_check()
 }
+
+/// Dùng cho gate chaos trên CI: ghi + commit liên tục để bị kill giữa đường.
+pub fn git_chaos(vault: &str, iterations: u32) -> Result<u32> {
+    let root = Path::new(vault);
+    std::fs::create_dir_all(root).map_err(AppError::Io)?;
+
+    let repo = GitRepo::open_or_init(root)?;
+    let note = root.join("chaos.md");
+
+    for i in 0..iterations {
+        let content = format!(
+            "# chaos {i}\n\n{}\n\nghi chú lần {i}\n",
+            "nội dung lặp để tạo diff ".repeat(8)
+        );
+        vault_fs::atomic_write(&note, content.as_bytes())?;
+        repo.commit_all(&format!("chaos {i}"))?;
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+
+    Ok(iterations)
+}

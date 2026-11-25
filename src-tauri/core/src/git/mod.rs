@@ -397,7 +397,7 @@ mod tests {
         let dir = vault(&[("a.md", "0\n")]);
         let repo = GitRepo::open_or_init(dir.path()).expect("init");
 
-        for i in 1..=30 {
+        for i in 1..=100 {
             fs::write(dir.path().join("a.md"), format!("{i}\n")).expect("write");
             repo.commit_all(&format!("v{i}"))
                 .expect("commit")
@@ -405,8 +405,34 @@ mod tests {
         }
 
         let objects = repo.integrity_check().expect("integrity");
-        assert!(objects >= 30, "objects = {objects}");
-        assert_eq!(repo.log(100).expect("log").len(), 30);
+        assert!(objects >= 100, "objects = {objects}");
+        assert_eq!(repo.log(200).expect("log").len(), 100);
+    }
+
+    #[test]
+    fn stale_index_lock_is_reported_then_recovers() {
+        let dir = vault(&[("a.md", "a\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        repo.commit_all("v1").expect("commit").expect("có");
+
+        // Giả lập app bị kill giữa lúc add: còn index.lock
+        let lock = dir.path().join(".git/index.lock");
+        fs::write(&lock, "stale").expect("lock");
+        fs::write(dir.path().join("a.md"), "a2\n").expect("write");
+
+        // Có thể lỗi hoặc không tuỳ libgit2 — điều bắt buộc là repo KHÔNG hỏng.
+        let _ = repo.commit_all("v2");
+        repo.integrity_check().expect("repo phải còn nguyên");
+
+        fs::remove_file(&lock).expect("xoá lock");
+
+        // Mở lại như lúc app khởi động lần sau.
+        let reopened = GitRepo::open_or_init(dir.path()).expect("reopen");
+        reopened.integrity_check().expect("integrity sau recovery");
+        let oid = reopened
+            .commit_all("v2 sau recovery")
+            .expect("commit phải thành công");
+        assert!(oid.is_some(), "phải commit được sau khi xoá lock");
     }
 
     #[test]
