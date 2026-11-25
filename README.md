@@ -9,7 +9,7 @@
 Luồng chính: đăng nhập bằng email → viết ghi chú ngay (local) → khi cần chia sẻ mới tạo team,
 backend tạo repo private trên GitHub của owner và cấp token ngắn hạn cho từng thành viên.
 
-> Trạng thái: **Phase 0 → M5 xong (gate đạt)** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks, Git local (commit/lịch sử/khôi phục 1 file, chaos test `kill -9` + `git fsck` sạch trên CI). Backend mới ở mức spec (M5.5).
+> Trạng thái: **Phase 0 → M5 xong (gate đạt)** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks, Git local (commit/lịch sử/khôi phục 1 file, chống ghi đè file bị sửa ngoài, tự phục hồi lock sau crash, chaos 100× `kill -9` + `git fsck` sạch trên CI). Backend mới ở mức spec (M5.5).
 >
 > Build/installer làm trên GitHub Actions (`.github/workflows/build.yml`) — artifact Windows/macOS/Linux; CI 3 OS: `.github/workflows/ci.yml`.
 

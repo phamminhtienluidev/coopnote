@@ -29,7 +29,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 
 | 4 | **M3** — Table + Kanban | 🟢 | `set_prop` đổi đúng 1 dòng (test byte), `Index::page/sync_one`, Table virtualized, Kanban dnd + hoàn tác; `docs/M3.md` | đánh đổi: chưa sort trong cột, chưa sửa cell inline, undo 1 bước |
 | 5 | **M4** — Search + backlinks | 🟢 | FTS5 bỏ dấu, snippet, backlinks, link mồ côi, palette tìm trong nội dung; `docs/M4.md` | `[[...]]` chưa click được trong editor; chưa tạo note từ link mồ côi |
-| 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45580022507](https://github.com/phamminhtienluidev/coopnote/actions/runs/45580022507)): 64/64 test ubuntu+macOS, 63/63 Windows, clippy/fmt sạch, chaos 15× `kill -9` → `git fsck --full --strict` sạch; `docs/M5.md` | ① chưa bấm thử UI trên app thật ② chưa cảnh báo "file đổi ngoài khi có thay đổi chưa commit" ③ chưa test rename/delete ngoài app ④ chưa đo commit 500 file |
+| 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45594881132](https://github.com/phamminhtienluidev/coopnote/actions/runs/45594881132)): 70/70 test ubuntu+macOS, 69/69 Windows, clippy/fmt sạch; chaos **100× kill -9** → 12.164 commit, `git fsck --full --strict` sạch, cây sạch; commit 500 file **65 ms**; chặn ghi đè file sửa ngoài (ADR-018); tự phục hồi lock mồ côi (ADR-019); `docs/M5.md` | chỉ còn **bấm thử UI trên app thật** |
 | 7 | **M5.5** — Backend auth | ⬜ | spec: `docs/BACKEND.md` | chốt B1 (TS Workers vs Rust axum) rồi code |
 | 8 | **M6a** — Team/invite/role | ⬜ | spec | toàn bộ |
 | 9 | **M6b** — GitHub App + mint token | ⬜ | spec | toàn bộ |
@@ -152,7 +152,7 @@ Rename không làm gãy link nào trong `vault-small`.
 
 ## M5 — Git local: init / commit / history / restore (Tuần 3) 🟡 **gate đạt 2026-11-25** (`docs/M5.md`)
 
-**Mốc rủi ro cao nhất.** Gate đã đạt trên CI Linux thật: 15 lần SIGKILL giữa lúc commit → `git fsck --full --strict` sạch.
+**Mốc rủi ro cao nhất.** Gate đã đạt trên CI Linux thật: **100 lần SIGKILL** giữa lúc commit → 12.164 commit, `git fsck --full --strict` sạch, cây sạch. Commit 500 file: **65 ms**. Chaos 100 lần tìm ra 2 lỗi lock mồ côi (ADR-019).
 
 ### Việc
 `git init`, auto-commit debounce, xem history, restore 1 note về bản cũ. **Chưa có remote.**
