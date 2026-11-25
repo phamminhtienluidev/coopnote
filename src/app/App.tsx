@@ -85,6 +85,8 @@ export function App() {
     try {
       await ipc.gitCommit();
       await refreshGit();
+    } catch {
+      // Chưa bật Git hoặc repo đang lỗi: không được làm hỏng việc lưu note.
     } finally {
       setCommitting(false);
     }
