@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, LayoutGrid, Moon, PanelLeft, Sun } from "lucide-react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { TopBar, type ViewKind } from "./TopBar";
 import { Sidebar } from "@/features/explorer/Sidebar";
 import { DocView, type SaveState } from "@/features/editor/DocView";
@@ -484,6 +485,16 @@ export function App() {
     return [...actionCmds, ...noteCmds];
   }, [notes, theme, openNote, flush]);
 
+  // Ảnh trong vault: `.assets/…` → asset URL (chỉ đọc trong thư mục vault đang mở).
+  const resolveAsset = useCallback(
+    (rel: string) => {
+      if (!vault?.root) return rel;
+      const abs = `${vault.root.replace(/\\/g, "/")}/${rel}`;
+      return isTauri() ? convertFileSrc(abs) : rel;
+    },
+    [vault?.root],
+  );
+
   const mode = isTauri() ? "tauri" : "browser";
 
   if (auth === null) {
@@ -558,6 +569,7 @@ export function App() {
                 onForceSave={() => void forceSave()}
                 loadError={loadError}
                 onChange={handleChange}
+                resolveAsset={resolveAsset}
                 onOpenNote={(path) => {
                   openNote(path);
                   setView("doc");
@@ -593,6 +605,7 @@ export function App() {
                 onForceSave={() => void forceSave()}
                 loadError={loadError}
                 onChange={handleChange}
+                resolveAsset={resolveAsset}
                 onOpenNote={(path) => {
                   openNote(path);
                   setView("doc");

@@ -1,5 +1,6 @@
 import type {
   AcceptInviteResult,
+  AssetSaved,
   AuthDevice,
   AuthState,
   InvitePreview,
@@ -22,6 +23,7 @@ import type {
 } from "./types";
 import {
   mockAcceptInvite,
+  mockAssetSave,
   mockAuthState,
   mockInvitePreview,
   mockTeamCreate,
@@ -136,6 +138,11 @@ export const ipc = {
 
   gitRestore(path: string, commit: string): Promise<void> {
     return isTauri() ? invoke("git_restore", { path, commit }) : Promise.resolve();
+  },
+
+  /** Lưu ảnh vào `.assets/` trong vault (M8). */
+  assetSave(dataBase64: string): Promise<AssetSaved> {
+    return isTauri() ? invoke("asset_save", { dataBase64 }) : Promise.resolve(mockAssetSave());
   },
 
   // --- Đăng nhập (M5.5) ---

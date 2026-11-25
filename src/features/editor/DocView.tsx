@@ -87,6 +87,8 @@ interface Props {
   loadError?: string | null;
   onChange: (change: EditorChange) => void;
   onOpenNote?: (path: string) => void;
+  /** `.assets/…` → URL hiển thị được trong webview. */
+  resolveAsset?: (rel: string) => string;
 }
 
 export function DocView({
@@ -100,6 +102,7 @@ export function DocView({
   loadError,
   onChange,
   onOpenNote,
+  resolveAsset,
 }: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
   // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
@@ -262,6 +265,7 @@ export function DocView({
           reloadKey={doc.updatedAt}
           body={doc.body}
           onChange={(html) => onChange({ kind: "html", value: html })}
+          resolveAsset={resolveAsset}
         />
       ) : (
         <textarea

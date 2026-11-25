@@ -81,6 +81,11 @@ pub fn vault_open(
     let vault = Vault::open(&path)?;
     let root = vault.root().to_path_buf();
 
+    // M8: asset protocol chỉ đọc trong vault đang mở (cấp động, không mở toàn ổ đĩa).
+    if let Err(err) = app.asset_protocol_scope().allow_directory(&root, true) {
+        eprintln!("không cấp được asset scope cho {}: {err}", root.display());
+    }
+
     // Một lần quét duy nhất ở đây; sau đó cây file và số note lấy từ index.
     let db_path = index_db_path(&app, &root)?;
     let mut index = Index::open(&db_path)?;
@@ -644,6 +649,17 @@ pub fn markdown_lossless(md: String) -> bool {
 #[tauri::command]
 pub fn markdown_canonical(md: String) -> String {
     markdown::canonical_document(&md)
+}
+
+/// Lưu ảnh vào `.assets/` (M8). Dữ liệu base64 để tránh mảng số lớn qua IPC.
+#[tauri::command]
+pub fn asset_save(
+    state: State<'_, AppState>,
+    data_base64: String,
+) -> Result<coopnote_core::assets::SavedAsset> {
+    with_vault(&state, |vault| {
+        coopnote_core::assets::save_asset_base64(vault.root(), &data_base64)
+    })
 }
 
 /// Dùng cho CLI `--index-report` và test: mở vault, index, in số liệu.

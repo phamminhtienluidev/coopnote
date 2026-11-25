@@ -1,5 +1,6 @@
 import type {
   AcceptInviteResult,
+  AssetSaved,
   AuthDevice,
   InvitePreview,
   TeamDetail,
@@ -359,3 +360,13 @@ export const mockInvitePreview: InvitePreview = {
 };
 
 export const mockAcceptInvite: AcceptInviteResult = { teamId: "team-demo", role: "editor" };
+// --- Ảnh (M8) ---
+export function mockAssetSave(): AssetSaved {
+  return {
+    rel: ".assets/2026/11/mock.png",
+    abs: "/mock/vault/.assets/2026/11/mock.png",
+    deduped: true,
+    bytes: 1024,
+    kind: "png",
+  };
+}

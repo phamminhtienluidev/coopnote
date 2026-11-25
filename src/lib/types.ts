@@ -51,6 +51,14 @@ export interface TablePage {
   rows: TableRow[];
 }
 
+export interface AssetSaved {
+  rel: string;
+  abs: string;
+  deduped: boolean;
+  bytes: number;
+  kind: string;
+}
+
 export interface AuthUser {
   id: string;
   email: string;

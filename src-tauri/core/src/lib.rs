@@ -3,6 +3,7 @@
 //! Nhờ vậy unit test chạy được ở mọi nơi (kể cả CI không có WebView2), và UI có thể
 //! thay (React → native) mà lõi không đổi.
 
+pub mod assets;
 pub mod auth;
 pub mod error;
 pub mod git;
