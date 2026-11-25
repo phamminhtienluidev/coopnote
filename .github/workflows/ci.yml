@@ -82,6 +82,6 @@ jobs:
         run: node scripts/gen-vault.mjs 2000 fixtures/vault-10k
       - name: Đếm note
         run: |
-          count=$(find fixtures/vault-small -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/.*/*' | wc -l)
+          count=$(find fixtures/vault-small -name '*.md' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -name '.*' | wc -l)
           echo "md files: $count"
           test "$count" -eq 23
