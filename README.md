@@ -9,7 +9,7 @@
 Luồng chính: đăng nhập bằng email → viết ghi chú ngay (local) → khi cần chia sẻ mới tạo team,
 backend tạo repo private trên GitHub của owner và cấp token ngắn hạn cho từng thành viên.
 
-> Trạng thái: **Phase 0 → M5 xong (gate đạt)** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks, Git local (commit/lịch sử/khôi phục 1 file, chống ghi đè file bị sửa ngoài, tự phục hồi lock sau crash, chaos 100× `kill -9` + `git fsck` sạch trên CI). Backend auth (M5.5) đã có server Workers + D1 với 16 test; UI đăng nhập chưa nối.
+> Trạng thái: **Phase 0 → M5 xong (gate đạt)** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks, Git local (commit/lịch sử/khôi phục 1 file, chống ghi đè file bị sửa ngoài, tự phục hồi lock sau crash, chaos 100× `kill -9` + `git fsck` sạch trên CI). Backend auth (M5.5): server Workers + D1 (16 test) và client trong app (Rust `ureq` + keyring + màn đăng nhập). Chưa deploy; chưa set `COOPNOTE_API_URL` thì app chạy local.
 >
 > Build/installer làm trên GitHub Actions (`.github/workflows/build.yml`) — artifact Windows/macOS/Linux; CI 3 OS: `.github/workflows/ci.yml`.
 
@@ -27,7 +27,7 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/M3.md](docs/M3.md) | Báo cáo M3: Table/Kanban, sửa 1 dòng frontmatter, hoàn tác |
 | [docs/M4.md](docs/M4.md) | Báo cáo M4: FTS5, backlinks, link mồ côi |
 | [docs/M5.md](docs/M5.md) | Báo cáo M5: Git local, chaos gate `git fsck`, 2 bug cross-platform |
-| [docs/M5.5.md](docs/M5.5.md) | Báo cáo M5.5: API auth trên Workers, Argon2id, refresh rotate, 16 test |
+| [docs/M5.5.md](docs/M5.5.md) | Báo cáo M5.5: API auth trên Workers, Argon2id, refresh rotate, client keyring, 16+5 test |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

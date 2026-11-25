@@ -339,3 +339,18 @@ Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client 
   Workers thật trước khi mở đăng ký công khai; nếu vượt thì giảm `memorySize` hoặc dùng paid plan.
 - Test hiện chạy trên Node + `node:sqlite` (SQLite thật), **không phải workerd** → phải smoke test
   trên Workers trước khi deploy.
+---
+
+## ADR-021 · Chưa cấu hình backend → app chạy local (không khoá người dùng)
+
+**Trạng thái:** Đã chốt (2026-11-25)
+
+**Quyết định:** ADR-016 (đăng nhập bắt buộc) chỉ áp dụng khi có `COOPNOTE_API_URL`. Không set biến
+này → app mở thẳng vào vault, không hiện màn đăng nhập.
+
+**Lý do:** bản build hiện tại chưa có backend deploy. Nếu ép đăng nhập thì **không ai mở được app**
+(server không tồn tại) — biến một bản build dùng được thành bản chết. Khi deploy xong, chỉ cần set
+biến môi trường là bật đúng luồng bắt buộc đăng nhập.
+
+**Hệ quả:** bản phát hành phải set `COOPNOTE_API_URL` (hoặc build-time config) trước khi gửi user;
+nếu quên, app chạy local-only và không có team/sync.

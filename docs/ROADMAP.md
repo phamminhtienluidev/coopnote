@@ -30,7 +30,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 4 | **M3** — Table + Kanban | 🟢 | `set_prop` đổi đúng 1 dòng (test byte), `Index::page/sync_one`, Table virtualized, Kanban dnd + hoàn tác; `docs/M3.md` | đánh đổi: chưa sort trong cột, chưa sửa cell inline, undo 1 bước |
 | 5 | **M4** — Search + backlinks | 🟢 | FTS5 bỏ dấu, snippet, backlinks, link mồ côi, palette tìm trong nội dung; `docs/M4.md` | `[[...]]` chưa click được trong editor; chưa tạo note từ link mồ côi |
 | 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45594881132](https://github.com/phamminhtienluidev/coopnote/actions/runs/45594881132)): 70/70 test ubuntu+macOS, 69/69 Windows, clippy/fmt sạch; chaos **100× kill -9** → 12.164 commit, `git fsck --full --strict` sạch, cây sạch; commit 500 file **65 ms**; chặn ghi đè file sửa ngoài (ADR-018); tự phục hồi lock mồ côi (ADR-019); `docs/M5.md` | chỉ còn **bấm thử UI trên app thật** |
-| 7 | **M5.5** — Backend auth | 🟡 server xong | `backend/` Workers + D1 + Hono + Argon2id: 10 endpoint, refresh rotate + reuse revoke, rate limit D1, chống enumeration; **16/16 test**; `docs/M5.5.md` | ① UI đăng nhập trong app + gọi API qua Rust core + keyring ② provider email (B5) ③ smoke test trên Workers thật |
+| 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, **16/16 test** · client: Rust `ureq` + keyring + `AuthGate` UI, **5 test transport**; core **75/75** (ubuntu/macOS), 74/74 Windows; CI **7/7** ([45605688376](https://github.com/phamminhtienluidev/coopnote/actions/runs/45605688376)); `docs/M5.5.md` | ① provider email (B5) ② deploy + smoke test trên Workers thật ③ đo CPU Argon2id free tier ④ bấm thử UI với backend thật |
 | 8 | **M6a** — Team/invite/role | ⬜ | spec | toàn bộ |
 | 9 | **M6b** — GitHub App + mint token | ⬜ | spec | toàn bộ |
 | 10 | **M6c** — Repo cá nhân | ⬜ | spec | toàn bộ |
@@ -38,7 +38,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 12 | **M8** — Ảnh & đính kèm | ⬜ | — | toàn bộ |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 7/13.** Theo khối lượng ước tính: ~55%.
+**Tiến độ theo số mốc: 7/13.** Theo khối lượng ước tính: ~62%.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.
@@ -175,7 +175,7 @@ Rename không làm gãy link nào trong `vault-small`.
 
 ---
 
-## M5.5 — Backend: danh tính (Tuần 4–6) 🟡 **server xong 2026-11-25** (`docs/M5.5.md`)
+## M5.5 — Backend: danh tính (Tuần 4–6) 🟡 **code xong 2026-11-25** (`docs/M5.5.md`)
 
 Spec: `docs/BACKEND.md`. **B1 đã chốt: Cloudflare Workers (TypeScript)** · **B2: chưa verify vẫn dùng local được**. Server auth đã xong (`backend/`, 16 test); còn UI đăng nhập + provider email.
 
