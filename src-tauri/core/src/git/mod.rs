@@ -6,6 +6,8 @@
 //! - Nếu vault nằm trong một repo lớn hơn → báo cho caller, không tự commit.
 //! - Commit là all-or-nothing do libgit2 đảm bảo (ghi object trước, cập nhật ref sau).
 
+pub mod remote;
+
 use crate::error::{AppError, Result};
 use git2::{Commit, DiffOptions, IndexAddOption, Oid, Repository, Signature, Sort, StatusOptions};
 use serde::Serialize;
@@ -57,6 +59,16 @@ impl GitRepo {
         Ok(Self {
             repo: Repository::open(root).map_err(git_err)?,
         })
+    }
+
+    /// Bọc Repository đã mở sẵn (dùng cho clone).
+    pub(crate) fn from_repo(repo: Repository) -> Self {
+        Self { repo }
+    }
+
+    /// Truy cập libgit2 cho module sync (M7).
+    pub(crate) fn raw(&self) -> &Repository {
+        &self.repo
     }
 
     pub fn is_repo(root: &Path) -> bool {
@@ -290,7 +302,7 @@ impl GitRepo {
         Ok(count)
     }
 
-    fn signature(&self) -> Result<Signature<'static>> {
+    pub(crate) fn signature(&self) -> Result<Signature<'static>> {
         // Ưu tiên config của user; nếu máy chưa cấu hình git thì dùng danh tính local.
         self.repo
             .signature()
