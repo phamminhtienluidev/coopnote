@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import app from "../src/index";
+import { app } from "../src/index";
 import type { Env } from "../src/env";
 
 /**

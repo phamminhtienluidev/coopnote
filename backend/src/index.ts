@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
+import { scheduled } from "./jobs/prune";
 import auth from "./routes/auth";
 import me from "./routes/me";
 import teams from "./routes/teams";
 
-const app = new Hono<AppEnv>();
+export const app = new Hono<AppEnv>();
 
 app.get("/healthz", (c) => c.json({ ok: true, service: "coopnote-api" }));
 
@@ -20,4 +21,10 @@ app.onError((err, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-export default app;
+export default {
+  fetch: (request: Request, env: AppEnv["Bindings"], ctx: ExecutionContext) =>
+    app.fetch(request, env, ctx),
+  scheduled: (_event: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) => {
+    ctx.waitUntil(scheduled(env));
+  },
+};

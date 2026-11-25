@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Crown, Loader2, Mail, Trash2, UserMinus, Users, X } from "lucide-react";
 import { ipc } from "@/lib/ipc";
 import { errInfo } from "@/lib/errors";
-import type { AuthState, InvitePreview, TeamDetail, TeamRole, TeamSummary } from "@/lib/types";
+import type {
+  AuthState,
+  InvitePreview,
+  PendingInvite,
+  TeamDetail,
+  TeamRole,
+  TeamSummary,
+} from "@/lib/types";
 
 interface Props {
   open: boolean;
@@ -12,6 +19,7 @@ interface Props {
 
 export function TeamPanel({ open, auth, onClose }: Props) {
   const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [selected, setSelected] = useState<TeamDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +36,14 @@ export function TeamPanel({ open, auth, onClose }: Props) {
   }, []);
 
   const loadDetail = useCallback(async (teamId: string) => {
-    setSelected(await ipc.teamGet(teamId));
+    const detail = await ipc.teamGet(teamId);
+    setSelected(detail);
+    try {
+      setPendingInvites(await ipc.teamInvites(teamId));
+    } catch {
+      // Viewer không có quyền xem lời mời chờ — không phải lỗi.
+      setPendingInvites([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -67,6 +82,7 @@ export function TeamPanel({ open, auth, onClose }: Props) {
 
   const self = selected?.members.find((m) => m.email === auth?.user?.email);
   const isOwner = self?.role === "owner" || selected?.role === "owner";
+  const canManage = isOwner || selected?.role === "editor";
 
   return (
     <div
@@ -263,6 +279,43 @@ export function TeamPanel({ open, auth, onClose }: Props) {
                   ))}
                 </ul>
 
+                {canManage && pendingInvites.length > 0 ? (
+                  <div className="mt-2 border-t pt-2" style={{ fontSize: 12 }}>
+                    <p style={{ color: "var(--muted-fg)", marginBottom: 4 }}>
+                      Lời mời đang chờ ({pendingInvites.length})
+                    </p>
+                    <ul className="space-y-1">
+                      {pendingInvites.map((pending) => (
+                        <li key={pending.id} className="flex items-center gap-2">
+                          <span className="truncate" style={{ flex: 1 }}>
+                            {pending.email}
+                          </span>
+                          <span
+                            className="font-mono text-[10px]"
+                            style={{ color: "var(--muted-fg)" }}
+                          >
+                            {pending.role}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ height: 22, fontSize: 11 }}
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                await ipc.inviteCancel(selected.id, pending.id);
+                                await loadDetail(selected.id);
+                              })
+                            }
+                          >
+                            Huỷ
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
                 <div className="mt-2 flex items-center gap-2 border-t pt-2">
                   <input
                     style={{
@@ -299,6 +352,7 @@ export function TeamPanel({ open, auth, onClose }: Props) {
                       void run(async () => {
                         await ipc.teamInvite(selected.id, inviteEmail.trim(), inviteRole);
                         setInviteEmail("");
+                        setPendingInvites(await ipc.teamInvites(selected.id));
                         setNotice(
                           "Đã gửi lời mời. Người được mời phải đăng nhập đúng email đó (B3).",
                         );

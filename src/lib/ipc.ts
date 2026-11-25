@@ -3,6 +3,7 @@ import type {
   AuthDevice,
   AuthState,
   InvitePreview,
+  PendingInvite,
   TeamDetail,
   TeamRole,
   TeamSummary,
@@ -205,6 +206,14 @@ export const ipc = {
 
   teamTransferOwner(teamId: string, userId: string): Promise<void> {
     return isTauri() ? invoke("team_transfer_owner", { teamId, userId }) : Promise.resolve();
+  },
+
+  teamInvites(teamId: string): Promise<PendingInvite[]> {
+    return isTauri() ? invoke("team_invites", { teamId }) : Promise.resolve([]);
+  },
+
+  inviteCancel(teamId: string, inviteId: string): Promise<void> {
+    return isTauri() ? invoke("invite_cancel", { teamId, inviteId }) : Promise.resolve();
   },
 
   invitePreview(token: string): Promise<InvitePreview> {

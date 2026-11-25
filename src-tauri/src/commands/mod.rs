@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use coopnote_core::auth;
 use coopnote_core::auth::api::{
-    AcceptInviteResult, AuthUser, DeviceInfo, InvitePreview, TeamDetail, TeamSummary,
+    AcceptInviteResult, AuthUser, DeviceInfo, InvitePreview, PendingInvite, TeamDetail, TeamSummary,
 };
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
@@ -597,6 +597,18 @@ pub fn team_transfer_owner(
 ) -> Result<()> {
     let (api, access) = api_and_access(&state)?;
     api.transfer_owner(&access, &team_id, &user_id)
+}
+
+#[tauri::command]
+pub fn team_invites(state: State<'_, AppState>, team_id: String) -> Result<Vec<PendingInvite>> {
+    let (api, access) = api_and_access(&state)?;
+    api.pending_invites(&access, &team_id)
+}
+
+#[tauri::command]
+pub fn invite_cancel(state: State<'_, AppState>, team_id: String, invite_id: String) -> Result<()> {
+    let (api, access) = api_and_access(&state)?;
+    api.cancel_invite(&access, &team_id, &invite_id)
 }
 
 #[tauri::command]

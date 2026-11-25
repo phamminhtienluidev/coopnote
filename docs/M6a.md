@@ -48,7 +48,7 @@ Quyết định **B3 đã chốt: lời mời bắt buộc đúng email được
 | Bước | Kết quả |
 |---|---|
 | `npm run typecheck` | ✅ |
-| `npm test` | ✅ **30/30** (16 auth + **14 team**), ~7 s trên CI |
+| `npm test` | ✅ **36/36** (16 auth + **18 team** + 2 prune), ~6 s |
 | `cargo test -p coopnote-core` | ✅ **75/75** ubuntu + macOS, 74/74 Windows |
 | FE typecheck + build | ✅ |
 | CI | [45609470266](https://github.com/phamminhtienluidev/coopnote/actions/runs/45609470266) — **7/7 xanh** |
@@ -62,10 +62,11 @@ owner tự rời → 400 `transfer_owner_first`; chuyển owner đúng; member k
 
 | # | Việc | Ghi chú |
 |---|---|---|
-| 1 | Server: giới hạn số lời mời đang chờ mỗi team (hiện chỉ rate limit theo IP 30/giờ) | nhỏ |
-| 2 | Server: dọn invite hết hạn (cron) | cùng cron với rate_limits ở M5.5 |
-| 3 | Danh sách lời mời đang chờ (owner chưa xem lại được đã mời ai) | thêm khi cần |
-| 4 | Bấm thử UI team trên app thật (cần backend deploy) | deploy |
+| 1 | Bấm thử UI team trên app thật (cần backend deploy) | deploy |
+
+Đã bổ sung: giới hạn **50 lời mời chờ/team**, mời lại cùng email thì **cập nhật** lời mời cũ (không
+tạo 2 mã cùng sống), `GET /teams/:id/invites` + `DELETE .../invites/:id` (huỷ), UI hiện danh sách
+chờ; cron dọn invite/token hết hạn (`src/jobs/prune.ts`). Hướng dẫn deploy: `docs/DEPLOY.md`.
 
 ## Ghi chú thiết kế
 

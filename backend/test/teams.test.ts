@@ -258,3 +258,85 @@ describe("quyền và vòng đời thành viên", () => {
     expect(res.status).toBe(403);
   });
 });
+describe("lời mời đang chờ", () => {
+  it("mời lại cùng email chỉ giữ 1 lời mời; mã cũ chết, mã mới sống", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+
+    await invite(teamId, owner, "lai@example.com", "editor");
+    const first = await tokenFromMail("lai@example.com", "Lời mời%");
+    await invite(teamId, owner, "lai@example.com", "viewer");
+    const second = await tokenFromMail("lai@example.com", "Lời mời%");
+    expect(second).not.toBe(first);
+
+    const pending = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM invites WHERE team_id = ? AND accepted_at IS NULL",
+    )
+      .bind(teamId)
+      .first<{ n: number }>();
+    expect(pending?.n).toBe(1);
+
+    const member = await signup("lai@example.com");
+    expect((await post(`/invites/${first}/accept`, {}, member.access)).status).toBe(400);
+    const ok = await post(`/invites/${second}/accept`, {}, member.access);
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { role: string }).role).toBe("viewer");
+  });
+
+  it("chặn khi đã có 50 lời mời chờ", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+
+    // Nạp thẳng 50 lời mời chờ (không qua API để khỏi chạm rate limit).
+    const statements = Array.from({ length: 50 }, (_, i) =>
+      env.DB.prepare(
+        "INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(`seed-${i}`, teamId, `seed${i}@example.com`, "editor", `h${i}`, owner.userId, 2_000_000_000, 1_700_000_000),
+    );
+    await env.DB.batch(statements as never);
+
+    const res = await invite(teamId, owner, "them@example.com", "editor");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("too_many_pending_invites");
+  });
+
+  it("owner xem được danh sách chờ, viewer thì không", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await invite(teamId, owner, "cho@example.com", "editor");
+
+    const list = await get(`/teams/${teamId}/invites`, owner.access);
+    expect(list.status).toBe(200);
+    const body = (await list.json()) as { invites: { email: string; role: string }[] };
+    expect(body.invites).toHaveLength(1);
+    expect(body.invites[0]?.email).toBe("cho@example.com");
+
+    await invite(teamId, owner, "viewer@example.com", "viewer");
+    const token = await tokenFromMail("viewer@example.com", "Lời mời%");
+    const viewer = await signup("viewer@example.com");
+    await post(`/invites/${token}/accept`, {}, viewer.access);
+
+    expect((await get(`/teams/${teamId}/invites`, viewer.access)).status).toBe(403);
+  });
+
+  it("huỷ lời mời: biến khỏi danh sách và mã không dùng được", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await invite(teamId, owner, "huy@example.com", "editor");
+    const token = await tokenFromMail("huy@example.com", "Lời mời%");
+
+    const list = (await (await get(`/teams/${teamId}/invites`, owner.access)).json()) as {
+      invites: { id: string }[];
+    };
+    const inviteId = list.invites[0]?.id;
+    expect(inviteId).toBeTruthy();
+
+    expect((await remove(`/teams/${teamId}/invites/${inviteId}`, owner.access)).status).toBe(200);
+    expect(((await (await get(`/teams/${teamId}/invites`, owner.access)).json()) as {
+      invites: unknown[];
+    }).invites).toHaveLength(0);
+
+    const member = await signup("huy@example.com");
+    expect((await post(`/invites/${token}/accept`, {}, member.access)).status).toBe(400);
+  });
+});

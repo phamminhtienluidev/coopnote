@@ -96,6 +96,21 @@ pub struct InvitePreview {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PendingInvite {
+    pub id: String,
+    pub email: String,
+    pub role: String,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct InvitesResult {
+    invites: Vec<PendingInvite>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AcceptInviteResult {
     pub team_id: String,
     pub role: String,
@@ -297,6 +312,19 @@ impl AuthApi {
     pub fn invite_preview(&self, access: &str, token: &str) -> Result<InvitePreview> {
         let (status, text) = self.get(&format!("/invites/{token}"), Some(access))?;
         parse(status, &text)
+    }
+
+    pub fn pending_invites(&self, access: &str, team_id: &str) -> Result<Vec<PendingInvite>> {
+        let (status, text) = self.get(&format!("/teams/{team_id}/invites"), Some(access))?;
+        let parsed: InvitesResult = parse(status, &text)?;
+        Ok(parsed.invites)
+    }
+
+    pub fn cancel_invite(&self, access: &str, team_id: &str, invite_id: &str) -> Result<()> {
+        let (status, text) =
+            self.delete(&format!("/teams/{team_id}/invites/{invite_id}"), access)?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
     }
 
     pub fn accept_invite(&self, access: &str, token: &str) -> Result<AcceptInviteResult> {

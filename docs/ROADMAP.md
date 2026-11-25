@@ -30,15 +30,15 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 4 | **M3** — Table + Kanban | 🟢 | `set_prop` đổi đúng 1 dòng (test byte), `Index::page/sync_one`, Table virtualized, Kanban dnd + hoàn tác; `docs/M3.md` | đánh đổi: chưa sort trong cột, chưa sửa cell inline, undo 1 bước |
 | 5 | **M4** — Search + backlinks | 🟢 | FTS5 bỏ dấu, snippet, backlinks, link mồ côi, palette tìm trong nội dung; `docs/M4.md` | `[[...]]` chưa click được trong editor; chưa tạo note từ link mồ côi |
 | 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45594881132](https://github.com/phamminhtienluidev/coopnote/actions/runs/45594881132)): 70/70 test ubuntu+macOS, 69/69 Windows, clippy/fmt sạch; chaos **100× kill -9** → 12.164 commit, `git fsck --full --strict` sạch, cây sạch; commit 500 file **65 ms**; chặn ghi đè file sửa ngoài (ADR-018); tự phục hồi lock mồ côi (ADR-019); `docs/M5.md` | chỉ còn **bấm thử UI trên app thật** |
-| 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, **16/16 test** · client: Rust `ureq` + keyring + `AuthGate` UI, **5 test transport**; core **75/75** (ubuntu/macOS), 74/74 Windows; CI **7/7** ([45605688376](https://github.com/phamminhtienluidev/coopnote/actions/runs/45605688376)); `docs/M5.5.md` | ① provider email (B5) ② deploy + smoke test trên Workers thật ③ đo CPU Argon2id free tier ④ bấm thử UI với backend thật |
-| 8 | **M6a** — Team/invite/role | 🟡 gate đạt | server: 9 endpoint (tạo team phải verify, mời theo **email** B3, accept 1 lần, role, chuyển owner, người ngoài → 404) · UI: `TeamPanel` (tạo/mời/đổi role/chuyển owner/rời/nhận lời mời) · **30/30** test backend, core **75/75**; CI [45609470266](https://github.com/phamminhtienluidev/coopnote/actions/runs/45609470266) 7/7; `docs/M6a.md` | ① giới hạn lời mời chờ/team ② cron dọn invite ③ danh sách lời mời chờ ④ bấm thử UI (cần deploy) |
+| 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, cron dọn dữ liệu · client: Rust `ureq` + keyring + `AuthGate`; core **75/75**, backend **36/36**; `docs/M5.5.md` | ① provider email (B5) ② deploy theo `docs/DEPLOY.md` + smoke test ③ đo CPU Argon2id ④ bấm thử UI |
+| 8 | **M6a** — Team/invite/role | 🟡 gate đạt | server: 11 endpoint (tạo team phải verify, mời theo **email** B3, accept 1 lần, role, chuyển owner, 50 lời mời chờ/team, huỷ lời mời, người ngoài → 404) · UI: `TeamPanel` đầy đủ · **36/36** test backend; `docs/M6a.md` | chỉ còn bấm thử UI trên app thật (cần deploy) |
 | 9 | **M6b** — GitHub App + mint token | ⬜ | spec | toàn bộ |
 | 10 | **M6c** — Repo cá nhân | ⬜ | spec | toàn bộ |
 | 11 | **M7** — Conflict UI | ⬜ | — | toàn bộ |
 | 12 | **M8** — Ảnh & đính kèm | ⬜ | — | toàn bộ |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 8/13.** Theo khối lượng ước tính: ~70%.
+**Tiến độ theo số mốc: 8/13.** Theo khối lượng ước tính: ~72%.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.

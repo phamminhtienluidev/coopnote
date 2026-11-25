@@ -7,6 +7,7 @@ import { clientIp, parseEmail, parseToken } from "../lib/validate";
 import { requireAuth } from "../middleware/auth";
 
 const INVITE_TTL = 7 * 24 * 3600;
+const MAX_PENDING_INVITES = 50;
 const ROLES = ["owner", "editor", "viewer"] as const;
 type Role = (typeof ROLES)[number];
 
@@ -194,15 +195,90 @@ teams.post("/teams/:id/invites", async (c) => {
 
   const token = newSecret(24);
   const now = nowSec();
-  await c.env.DB.prepare(
-    `INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  const tokenHash = await sha256Hex(token);
+
+  // Mời lại cùng email khi lời mời cũ còn hạn → cập nhật (tránh 2 mã cùng sống).
+  const existing = await c.env.DB.prepare(
+    `SELECT id FROM invites
+     WHERE team_id = ? AND email = ? AND accepted_at IS NULL AND expires_at > ?`,
   )
-    .bind(newId(), teamId, email, role, await sha256Hex(token), userId, now + INVITE_TTL, now)
-    .run();
+    .bind(teamId, email, now)
+    .first<{ id: string }>();
+
+  if (existing) {
+    await c.env.DB.prepare(
+      "UPDATE invites SET role = ?, token_hash = ?, invited_by = ?, expires_at = ? WHERE id = ?",
+    )
+      .bind(role, tokenHash, userId, now + INVITE_TTL, existing.id)
+      .run();
+  } else {
+    const pending = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM invites
+       WHERE team_id = ? AND accepted_at IS NULL AND expires_at > ?`,
+    )
+      .bind(teamId, now)
+      .first<{ n: number }>();
+
+    if ((pending?.n ?? 0) >= MAX_PENDING_INVITES) {
+      return c.json({ error: "too_many_pending_invites" }, 400);
+    }
+
+    await c.env.DB.prepare(
+      `INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(newId(), teamId, email, role, tokenHash, userId, now + INVITE_TTL, now)
+      .run();
+  }
 
   await sendInviteMail(c.env, email, token, team.name, role);
   return c.json({ status: "invited" }, 202);
+});
+
+/** GET /teams/:id/invites — danh sách lời mời còn chờ (owner/editor). */
+teams.get("/teams/:id/invites", async (c) => {
+  const teamId = c.req.param("id");
+  const self = await membership(c.env, teamId, c.get("userId"));
+  if (!self || self.status !== "active") return c.json({ error: "not_found" }, 404);
+  if (self.role !== "owner" && self.role !== "editor") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const rows = await c.env.DB.prepare(
+    `SELECT id, email, role, expires_at, created_at FROM invites
+     WHERE team_id = ? AND accepted_at IS NULL AND expires_at > ?
+     ORDER BY created_at DESC`,
+  )
+    .bind(teamId, nowSec())
+    .all<{ id: string; email: string; role: Role; expires_at: number; created_at: number }>();
+
+  return c.json({
+    invites: (rows.results ?? []).map((row) => ({
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+    })),
+  });
+});
+
+/** DELETE /teams/:id/invites/:inviteId — huỷ lời mời (owner/editor). */
+teams.delete("/teams/:id/invites/:inviteId", async (c) => {
+  const teamId = c.req.param("id");
+  const inviteId = c.req.param("inviteId");
+
+  const self = await membership(c.env, teamId, c.get("userId"));
+  if (!self || self.status !== "active") return c.json({ error: "not_found" }, 404);
+  if (self.role !== "owner" && self.role !== "editor") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  await c.env.DB.prepare("DELETE FROM invites WHERE id = ? AND team_id = ?")
+    .bind(inviteId, teamId)
+    .run();
+
+  return c.json({ ok: true });
 });
 
 /** GET /invites/:token — xem trước; chỉ trả email đã che để tránh lộ. */

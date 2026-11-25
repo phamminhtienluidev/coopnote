@@ -97,6 +97,14 @@ export interface TeamDetail extends TeamSummary {
   members: TeamMember[];
 }
 
+export interface PendingInvite {
+  id: string;
+  email: string;
+  role: TeamRole;
+  expiresAt: number;
+  createdAt: number;
+}
+
 export interface InvitePreview {
   teamName: string;
   role: TeamRole;
