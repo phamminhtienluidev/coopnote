@@ -43,6 +43,11 @@ custom-protocol = ["tauri/custom-protocol"]
 # Giữ build nhanh nhưng vẫn debug được lõi.
 opt-level = 0
 
+# Bỏ debug info của dependencies (tauri, wry, libgit2…) — target nhỏ hơn nhiều,
+# vẫn giữ debug cho code của mình.
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = true

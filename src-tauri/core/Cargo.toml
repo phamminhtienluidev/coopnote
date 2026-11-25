@@ -7,6 +7,7 @@ description = "Lõi local-first: vault, markdown dialect, auth store. Không ph�
 
 [dependencies]
 comrak = "0.49.0"
+git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
 notify = "8.2.0"
 notify-debouncer-full = "0.6.0"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
