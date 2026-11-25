@@ -10,6 +10,8 @@ pub enum AppError {
     NotFound(String),
     Unsupported(String),
     Database(String),
+    /// File đã bị sửa bên ngoài app trong lúc đang mở → không ghi đè.
+    Conflict(String),
 }
 
 impl AppError {
@@ -21,6 +23,7 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::Unsupported(_) => "unsupported",
             AppError::Database(_) => "db",
+            AppError::Conflict(_) => "conflict",
         }
     }
 
@@ -32,6 +35,9 @@ impl AppError {
             AppError::NotFound(_) => None,
             AppError::Unsupported(_) => None,
             AppError::Database(_) => Some("Index có thể bị hỏng — xoá và dựng lại."),
+            AppError::Conflict(_) => Some(
+                "File đã bị sửa bên ngoài app. Chọn Tải bản trên đĩa hoặc Ghi đè bằng bản của bạn.",
+            ),
         }
     }
 }
@@ -45,6 +51,7 @@ impl fmt::Display for AppError {
             AppError::NotFound(p) => write!(f, "không tìm thấy: {p}"),
             AppError::Unsupported(what) => write!(f, "chưa hỗ trợ: {what}"),
             AppError::Database(e) => write!(f, "lỗi database: {e}"),
+            AppError::Conflict(p) => write!(f, "file đã bị sửa bên ngoài: {p}"),
         }
     }
 }

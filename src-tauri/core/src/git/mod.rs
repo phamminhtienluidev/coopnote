@@ -74,7 +74,10 @@ impl GitRepo {
         options
             .include_untracked(true)
             .recurse_untracked_dirs(true)
-            .include_ignored(false);
+            .include_ignored(false)
+            // Bắt rename thay vì báo 1 xoá + 1 thêm.
+            .renames_head_to_index(true)
+            .renames_index_to_workdir(true);
 
         let statuses = self.repo.statuses(Some(&mut options)).map_err(git_err)?;
         let mut summary = StatusSummary::default();
@@ -433,6 +436,73 @@ mod tests {
             .commit_all("v2 sau recovery")
             .expect("commit phải thành công");
         assert!(oid.is_some(), "phải commit được sau khi xoá lock");
+    }
+
+    #[test]
+    fn rename_and_delete_outside_app_are_recorded() {
+        let dir = vault(&[("a.md", "a\n"), ("b.md", "b\n"), ("c.md", "c\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        repo.commit_all("gốc").expect("c1").expect("có");
+
+        // Đổi tên + xoá bằng công cụ ngoài (Explorer, Obsidian, mv…).
+        fs::rename(dir.path().join("a.md"), dir.path().join("a2.md")).expect("rename");
+        fs::remove_file(dir.path().join("b.md")).expect("delete");
+
+        assert!(
+            repo.status().expect("status").changed >= 2,
+            "phải thấy cả rename và delete"
+        );
+        repo.commit_all("đổi tên a, xoá b")
+            .expect("c2")
+            .expect("có");
+
+        let tree = repo
+            .repo
+            .head()
+            .expect("head")
+            .peel_to_tree()
+            .expect("tree");
+        assert!(
+            tree.get_name("a2.md").is_some(),
+            "tên mới phải có trong commit"
+        );
+        assert!(tree.get_name("a.md").is_none(), "tên cũ phải biến mất");
+        assert!(tree.get_name("b.md").is_none(), "file bị xoá phải biến mất");
+        assert!(
+            tree.get_name("c.md").is_some(),
+            "file không đụng phải nguyên vẹn"
+        );
+        assert_eq!(repo.status().expect("status 2").changed, 0);
+    }
+
+    /// Perf gate M5: commit 500 file < 2s. Chạy ở CI bằng release:
+    /// `cargo test -p coopnote-core --release commit_500_files -- --ignored --nocapture`
+    #[test]
+    #[ignore = "perf: chạy riêng ở CI (release)"]
+    fn commit_500_files_is_fast() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("notes")).expect("mkdir");
+        for i in 0..500 {
+            fs::write(
+                dir.path().join(format!("notes/n{i:03}.md")),
+                format!("# Note {i}\n\nnội dung {i}\n"),
+            )
+            .expect("write");
+        }
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+
+        let start = std::time::Instant::now();
+        let oid = repo.commit_all("500 file").expect("commit").expect("có");
+        let elapsed = start.elapsed();
+        println!(
+            "commit 500 file: {} ms ({} objects)",
+            elapsed.as_millis(),
+            oid.len()
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "quá 2s: {elapsed:?}"
+        );
     }
 
     #[test]

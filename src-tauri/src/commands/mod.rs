@@ -43,6 +43,9 @@ pub struct IndexStatus {
 pub struct NoteUpdate {
     pub frontmatter: Option<String>,
     pub body: String,
+    /// Hash nội dung lúc UI đọc file. Có → chặn ghi đè nếu file đã đổi bên ngoài.
+    #[serde(default)]
+    pub base_hash: Option<String>,
 }
 
 fn with_vault<T>(state: &State<'_, AppState>, f: impl FnOnce(&Vault) -> Result<T>) -> Result<T> {
@@ -219,7 +222,12 @@ pub fn note_read(state: State<'_, AppState>, path: String) -> Result<NoteDoc> {
 #[tauri::command]
 pub fn note_save(state: State<'_, AppState>, path: String, note: NoteUpdate) -> Result<SaveResult> {
     with_vault(&state, |v| {
-        v.save_note(&path, note.frontmatter.as_deref(), &note.body)
+        v.save_note_checked(
+            &path,
+            note.frontmatter.as_deref(),
+            &note.body,
+            note.base_hash.as_deref(),
+        )
     })
 }
 

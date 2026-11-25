@@ -31,6 +31,8 @@ export interface NoteDoc {
   /** Cấu trúc editor chưa biểu diễn được: 	able · image · html · ootnote · heading>3. */
   editorGaps: string[];
   updatedAt: number;
+  /** Hash nội dung lúc đọc — gửi lại khi lưu để phát hiện file bị sửa bên ngoài. */
+  hash?: string;
 }
 
 /** Editor gửi HTML (rẻ) — chỉ chuyển sang markdown một lần khi thực sự lưu. */
@@ -80,6 +82,11 @@ export interface IndexStatus {
 export interface NoteUpdate {
   frontmatter: string | null;
   body: string;
+  /**
+   * Hash của bản đã đọc. Có → Rust từ chối ghi nếu file đã bị sửa bên ngoài
+   * (lỗi `conflict`). Bỏ trống = ghi đè có ý thức.
+   */
+  baseHash?: string | null;
 }
 
 export interface SaveResult {

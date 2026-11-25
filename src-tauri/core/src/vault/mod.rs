@@ -23,6 +23,9 @@ pub struct NoteDoc {
     /// Cấu trúc editor chưa biểu diễn được (table, image, html, footnote, heading>3).
     pub editor_gaps: Vec<String>,
     pub updated_at: u64,
+    /// Hash nội dung lúc đọc — dùng làm `baseHash` khi lưu để phát hiện file bị
+    /// sửa bên ngoài (không âm thầm ghi đè).
+    pub hash: String,
 }
 
 /// Dữ liệu tối thiểu để index — KHÔNG chạy comrak (không cần lossless/gaps).
@@ -149,6 +152,7 @@ impl Vault {
             lossless: crate::markdown::is_lossless(&raw),
             editor_gaps: crate::markdown::editor_gaps(&parsed.body),
             updated_at: modified_ms(&abs),
+            hash: fs::content_hash(raw.as_bytes()),
         })
     }
 
@@ -256,6 +260,31 @@ impl Vault {
             None => body.to_string(),
         };
         self.save(rel, &document)
+    }
+
+    /// Như `save_note` nhưng kiểm tra file có bị sửa bên ngoài từ lúc đọc hay không.
+    ///
+    /// `base_hash = None` → giữ hành vi cũ (dùng cho test/import).
+    /// `base_hash = Some(h)` → nếu file trên đĩa hiện có hash khác `h` thì trả
+    /// `AppError::Conflict` và **không ghi gì**. File đã bị xoá thì cho phép tạo lại.
+    pub fn save_note_checked(
+        &self,
+        rel: &str,
+        frontmatter: Option<&str>,
+        body: &str,
+        base_hash: Option<&str>,
+    ) -> Result<SaveResult> {
+        if let Some(expected) = base_hash {
+            let abs = fs::resolve_in_root(&self.root, rel)?;
+            let current = std::fs::read(&abs)
+                .map(|bytes| fs::content_hash(&bytes))
+                .ok();
+            if current.as_deref() != Some(expected) {
+                // Khác nội dung, hoặc file đã bị xoá/đổi tên bên ngoài → không tự ghi.
+                return Err(AppError::Conflict(rel.to_string()));
+            }
+        }
+        self.save_note(rel, frontmatter, body)
     }
 
     pub fn tree(&self) -> Result<Vec<TreeNode>> {
@@ -383,6 +412,69 @@ mod tests {
         let doc = vault.read("n.md").expect("read");
         assert_eq!(doc.title, "Tiêu đề thật");
         assert_eq!(doc.props.get("status").map(String::as_str), Some("doing"));
+    }
+
+    #[test]
+    fn save_checked_blocks_overwrite_when_file_changed_on_disk() {
+        let (dir, vault) = vault_with(&[("n.md", "# Bản gốc\n")]);
+        let doc = vault.read("n.md").expect("read");
+        let disk = dir.path().join("n.md");
+
+        // Người dùng sửa file bằng editor khác trong lúc app đang mở.
+        std::fs::write(&disk, "# Sửa bên ngoài\n").expect("write ngoài");
+
+        let err = vault
+            .save_note_checked("n.md", None, "# Bản trong app\n", Some(&doc.hash))
+            .expect_err("phải từ chối ghi đè");
+        assert_eq!(err.code(), "conflict");
+        assert_eq!(
+            std::fs::read_to_string(&disk).expect("read"),
+            "# Sửa bên ngoài\n",
+            "file của người dùng phải nguyên vẹn"
+        );
+
+        // Ghi đè có ý thức (base_hash = None) vẫn được.
+        vault
+            .save_note_checked("n.md", None, "# Bản trong app\n", None)
+            .expect("ghi đè có xác nhận");
+        assert_eq!(
+            std::fs::read_to_string(&disk).expect("read 2"),
+            "# Bản trong app\n"
+        );
+    }
+
+    #[test]
+    fn save_checked_accepts_matching_hash_and_chains() {
+        let (dir, vault) = vault_with(&[("n.md", "# Gốc\n")]);
+        let doc = vault.read("n.md").expect("read");
+
+        let saved = vault
+            .save_note_checked("n.md", None, "# Mới\n", Some(&doc.hash))
+            .expect("lưu được");
+        let disk = std::fs::read_to_string(dir.path().join("n.md")).expect("read");
+        assert_eq!(disk, "# Mới\n");
+        assert_eq!(saved.hash, fs::content_hash(disk.as_bytes()));
+
+        // Hash trả về dùng tiếp được cho lần lưu sau (không tự báo conflict).
+        vault
+            .save_note_checked("n.md", None, "# Mới 2\n", Some(&saved.hash))
+            .expect("lần 2");
+    }
+
+    #[test]
+    fn save_checked_reports_deleted_file_instead_of_resurrecting() {
+        let (dir, vault) = vault_with(&[("n.md", "# Gốc\n")]);
+        let doc = vault.read("n.md").expect("read");
+        std::fs::remove_file(dir.path().join("n.md")).expect("xoá ngoài");
+
+        let err = vault
+            .save_note_checked("n.md", None, "# Bản trong app\n", Some(&doc.hash))
+            .expect_err("file bị xoá ngoài → phải hỏi");
+        assert_eq!(err.code(), "conflict");
+        assert!(
+            !dir.path().join("n.md").exists(),
+            "không được tự tạo lại file người dùng đã xoá"
+        );
     }
 
     #[test]

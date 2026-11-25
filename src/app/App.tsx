@@ -22,6 +22,18 @@ import { htmlToMd } from "@/features/editor/markdown-io";
 
 type Theme = "light" | "dark";
 
+/** Lỗi từ Rust được serialize thành { code, message, hint }. */
+function errInfo(err: unknown): { code?: string; message: string } {
+  if (err && typeof err === "object") {
+    const e = err as { code?: unknown; message?: unknown };
+    return {
+      code: typeof e.code === "string" ? e.code : undefined,
+      message: typeof e.message === "string" ? e.message : String(err),
+    };
+  }
+  return { message: err instanceof Error ? err.message : String(err) };
+}
+
 const AUTOSAVE_MS = 800;
 /** Bỏ qua event watcher do chính app vừa ghi (tránh reset con trỏ). */
 const SELF_WRITE_GRACE_MS = 1200;
@@ -64,6 +76,10 @@ export function App() {
   const pending = useRef<{ path: string; frontmatter: string | null; change: EditorChange } | null>(null);
   const dirty = useRef(false);
   const lastSaveAt = useRef(0);
+  /** Hash của bản đang mở trên đĩa — gửi kèm khi lưu để chặn ghi đè mù. */
+  const baseHash = useRef<string | null>(null);
+  /** Đang xung đột: khoá autosave cho tới khi người dùng chọn. */
+  const conflictRef = useRef(false);
   const docRef = useRef<NoteDoc | null>(null);
   docRef.current = doc;
 
@@ -179,10 +195,13 @@ export function App() {
       const body =
         snapshot.change.kind === "md" ? snapshot.change.value : htmlToMd(snapshot.change.value);
 
-      await ipc.noteSave(snapshot.path, {
+      const saved = await ipc.noteSave(snapshot.path, {
         frontmatter: snapshot.frontmatter,
         body,
+        baseHash: baseHash.current,
       });
+      baseHash.current = saved.hash;
+      conflictRef.current = false;
       dirty.current = false;
       lastSaveAt.current = Date.now();
       setDataVersion((v) => v + 1);
@@ -197,12 +216,60 @@ export function App() {
         current && current.path === snapshot.path ? { ...current, body } : current,
       );
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
+      const info = errInfo(err);
+      // File bị sửa/xoá bên ngoài: KHÔNG ghi đè, để người dùng chọn.
+      if (info.code === "conflict") {
+        conflictRef.current = true;
+        pending.current = snapshot;
+        setSaveError(info.message);
+        setSaveState("conflict");
+        return;
+      }
+      setSaveError(info.message);
       setSaveState("error");
       // Giữ lại để lần sau thử tiếp, không mất nội dung đang gõ.
       pending.current = snapshot;
     }
   }, []);
+
+  /** Chọn "Tải bản trên đĩa": bỏ nội dung đang gõ, nạp lại file. */
+  const reloadFromDisk = useCallback(async () => {
+    const path = docRef.current?.path ?? null;
+    if (!path) return;
+    pending.current = null;
+    dirty.current = false;
+    conflictRef.current = false;
+    window.clearTimeout(timer.current);
+    setSaveError(null);
+    setSaveState("idle");
+    try {
+      const fresh = await ipc.noteRead(path);
+      setDoc(fresh);
+      baseHash.current = fresh?.hash ?? null;
+      setLoadError(null);
+      setDataVersion((v) => v + 1);
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+    }
+  }, []);
+
+  /** Chọn "Ghi đè bằng bản của tôi": lấy hash hiện tại trên đĩa rồi lưu lại. */
+  const forceSave = useCallback(async () => {
+    const path = docRef.current?.path ?? null;
+    if (!path) return;
+    try {
+      const fresh = await ipc.noteRead(path);
+      baseHash.current = fresh?.hash ?? null;
+    } catch {
+      // File đã bị xoá: baseHash = null → cho phép tạo lại (người dùng đã xác nhận).
+      baseHash.current = null;
+    }
+    conflictRef.current = false;
+    setSaveError(null);
+    setSaveState("dirty");
+    dirty.current = true;
+    await flush();
+  }, [flush]);
 
   const handleChange = useCallback(
     (change: EditorChange) => {
@@ -211,8 +278,11 @@ export function App() {
 
       pending.current = { path: current.path, frontmatter: current.frontmatter, change };
       dirty.current = true;
-      setSaveState("dirty");
 
+      // Đang xung đột thì không tự lưu tiếp (sẽ ghi đè bản của người dùng).
+      if (conflictRef.current) return;
+
+      setSaveState("dirty");
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS);
     },
@@ -238,6 +308,8 @@ export function App() {
         const d = await ipc.noteRead(activePath);
         if (cancelled) return;
         setDoc(d);
+        baseHash.current = d?.hash ?? null;
+        conflictRef.current = false;
         setLoadError(null);
         setSaveState("idle");
         setSaveError(null);
@@ -265,7 +337,9 @@ export function App() {
       if (Date.now() - lastSaveAt.current < SELF_WRITE_GRACE_MS) return;
 
       if (dirty.current) {
-        setSaveError("File vừa bị sửa bên ngoài. Bản bạn đang gõ sẽ ghi đè khi lưu.");
+        setSaveError(
+          "File vừa bị sửa bên ngoài. Bản bạn đang gõ sẽ KHÔNG tự ghi đè — khi lưu, chọn Tải bản trên đĩa hoặc Ghi đè.",
+        );
         return;
       }
 
@@ -452,6 +526,9 @@ export function App() {
                 loading={loading}
                 saveState={saveState}
                 saveError={saveError}
+                conflict={saveState === "conflict"}
+                onReloadDisk={() => void reloadFromDisk()}
+                onForceSave={() => void forceSave()}
                 loadError={loadError}
                 onChange={handleChange}
                 onOpenNote={(path) => {
@@ -484,6 +561,9 @@ export function App() {
                 loading={loading}
                 saveState={saveState}
                 saveError={saveError}
+                conflict={saveState === "conflict"}
+                onReloadDisk={() => void reloadFromDisk()}
+                onForceSave={() => void forceSave()}
                 loadError={loadError}
                 onChange={handleChange}
                 onOpenNote={(path) => {

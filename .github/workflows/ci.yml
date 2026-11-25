@@ -116,19 +116,25 @@ jobs:
       - name: Build binary
         run: cargo build
 
-      # Giết app giữa lúc đang commit 15 lần, rồi kiểm tra repo.
-      - name: Chaos (kill -9 giữa commit)
+      # Perf gate M5: commit 500 file < 2s (đo ở release cho công bằng).
+      - name: Perf - commit 500 file
+        run: cargo test -p coopnote-core --release commit_500_files -- --ignored --nocapture
+
+      # Giết app giữa lúc đang commit 100 lần, rồi kiểm tra repo.
+      - name: Chaos (kill -9 giữa commit, 100 lần)
         run: |
-          set -u
+          set -eu
           V=$(mktemp -d)
           BIN="$PWD/target/debug/coopnote"
-          for i in $(seq 1 15); do
+          for i in $(seq 1 100); do
             timeout -s KILL "0.$((RANDOM % 9 + 1))" "$BIN" --git-chaos "$V" 100000 >/dev/null 2>&1 || true
           done
-          # một lần chạy trọn vẹn để chắc chắn repo có commit
+          # một lần chạy trọn vẹn để chắc chắn repo có commit và cây sạch
           "$BIN" --git-chaos "$V" 30
           echo "--- git fsck ---"
           git -C "$V" fsck --full --strict
           echo "--- commits ---"
-          git -C "$V" log --oneline | wc -l
-          git -C "$V" status --short
+          git -C "$V" rev-list --count HEAD
+          echo "--- working tree phải sạch ---"
+          test -z "$(git -C "$V" status --porcelain)"
+          echo "OK: tree sạch"

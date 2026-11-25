@@ -4,7 +4,7 @@ import type { Backlink, EditorChange, NoteDoc, PropValue } from "@/lib/types";
 import { ipc } from "@/lib/ipc";
 import { Editor } from "./Editor";
 
-export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
+export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
 
 function formatValue(value: PropValue): string {
   return Array.isArray(value) ? value.join(", ") : value;
@@ -53,13 +53,18 @@ function SaveBadge({ state }: { state: SaveState }) {
           ? "Chưa lưu"
           : state === "error"
             ? "Lỗi khi lưu"
-            : "";
+            : state === "conflict"
+              ? "Xung đột — chưa lưu"
+              : "";
   if (!text) return null;
 
   return (
     <span
       className="flex items-center gap-1 font-mono text-[10.5px]"
-      style={{ color: state === "error" ? "var(--destructive)" : "var(--muted-fg)" }}
+      style={{
+        color:
+          state === "error" || state === "conflict" ? "var(--destructive)" : "var(--muted-fg)",
+      }}
       role="status"
       aria-live="polite"
     >
@@ -74,6 +79,10 @@ interface Props {
   loading: boolean;
   saveState: SaveState;
   saveError: string | null;
+  /** File bị sửa bên ngoài trong lúc đang gõ → cần người dùng chọn. */
+  conflict?: boolean;
+  onReloadDisk?: () => void;
+  onForceSave?: () => void;
   /** Lỗi khi nạp file (file bị xoá/đổi tên bên ngoài). */
   loadError?: string | null;
   onChange: (change: EditorChange) => void;
@@ -85,6 +94,9 @@ export function DocView({
   loading,
   saveState,
   saveError,
+  conflict = false,
+  onReloadDisk,
+  onForceSave,
   loadError,
   onChange,
   onOpenNote,
@@ -218,6 +230,28 @@ export function DocView({
         {saveError ? (
           <div className="callout" data-tone="danger" role="alert">
             <span>{saveError}</span>
+            {conflict ? (
+              <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  data-variant="primary"
+                  style={{ height: 28, padding: "0 10px", fontSize: 12 }}
+                  onClick={onReloadDisk}
+                >
+                  Tải bản trên đĩa
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  data-variant="outline"
+                  style={{ height: 28, padding: "0 10px", fontSize: 12 }}
+                  onClick={onForceSave}
+                >
+                  Ghi đè bằng bản của tôi
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </header>
