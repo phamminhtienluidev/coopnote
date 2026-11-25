@@ -14,6 +14,12 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_NAME: &str = "coopnote";
 pub const DEFAULT_EMAIL: &str = "local@coopnote.app";
 
+/// Lock `index.lock` do process bị giết để lại. Chỉ coi là mồ côi khi đã cũ
+/// hơn ngưỡng này — writer thật (libgit2) giữ lock tính bằng mili giây.
+const STALE_LOCK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+/// Tổng thời gian chờ một writer thật nhả lock trước khi bỏ cuộc.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitInfo {
@@ -101,7 +107,51 @@ impl GitRepo {
     }
 
     /// Commit toàn bộ thay đổi (tôn trọng `.gitignore`). Trả `None` nếu không có gì đổi.
+    ///
+    /// Tự phục hồi `index.lock` mồ côi: app bị SIGKILL giữa lúc commit để lại lock,
+    /// nếu gặp lock cũ hơn [`STALE_LOCK_AFTER`] thì xoá và thử lại (tối đa [`LOCK_WAIT`]).
     pub fn commit_all(&self, message: &str) -> Result<Option<String>> {
+        let deadline = std::time::Instant::now() + LOCK_WAIT;
+        loop {
+            match self.commit_all_once(message) {
+                Ok(done) => return Ok(done),
+                Err(AppError::Unsupported(detail)) if detail.contains("index is locked") => {
+                    if self.clear_index_lock_if_stale(STALE_LOCK_AFTER)? {
+                        continue;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err(AppError::Unsupported(detail));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
+
+    /// Xoá `.git/index.lock` nếu nó đã cũ hơn `min_age`. Trả `true` nếu đã xoá.
+    fn clear_index_lock_if_stale(&self, min_age: std::time::Duration) -> Result<bool> {
+        let lock = self.repo.path().join("index.lock");
+        let Ok(meta) = std::fs::metadata(&lock) else {
+            return Ok(false);
+        };
+        let Ok(modified) = meta.modified() else {
+            return Ok(false);
+        };
+        let age = std::time::SystemTime::now()
+            .duration_since(modified)
+            .unwrap_or_default();
+        if age < min_age {
+            return Ok(false);
+        }
+        match std::fs::remove_file(&lock) {
+            Ok(()) => Ok(true),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(AppError::Io(err)),
+        }
+    }
+
+    fn commit_all_once(&self, message: &str) -> Result<Option<String>> {
         let status = self.status()?;
         if status.changed == 0 {
             return Ok(None);
@@ -413,29 +463,49 @@ mod tests {
     }
 
     #[test]
-    fn stale_index_lock_is_reported_then_recovers() {
+    fn stale_index_lock_from_crash_is_recovered() {
         let dir = vault(&[("a.md", "a\n")]);
         let repo = GitRepo::open_or_init(dir.path()).expect("init");
         repo.commit_all("v1").expect("commit").expect("có");
 
-        // Giả lập app bị kill giữa lúc add: còn index.lock
+        // Giả lập app bị SIGKILL giữa lúc add: còn index.lock từ 30 giây trước.
         let lock = dir.path().join(".git/index.lock");
         fs::write(&lock, "stale").expect("lock");
+        let file = fs::File::options()
+            .write(true)
+            .open(&lock)
+            .expect("open lock");
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(30))
+            .expect("set mtime");
+        drop(file);
         fs::write(dir.path().join("a.md"), "a2\n").expect("write");
 
-        // Có thể lỗi hoặc không tuỳ libgit2 — điều bắt buộc là repo KHÔNG hỏng.
-        let _ = repo.commit_all("v2");
+        let oid = repo
+            .commit_all("v2")
+            .expect("phải tự phục hồi lock mồ côi")
+            .expect("có commit");
+        assert_eq!(oid.len(), 40);
+        assert!(!lock.exists(), "lock mồ côi phải bị dọn");
         repo.integrity_check().expect("repo phải còn nguyên");
-
-        fs::remove_file(&lock).expect("xoá lock");
 
         // Mở lại như lúc app khởi động lần sau.
         let reopened = GitRepo::open_or_init(dir.path()).expect("reopen");
-        reopened.integrity_check().expect("integrity sau recovery");
-        let oid = reopened
-            .commit_all("v2 sau recovery")
-            .expect("commit phải thành công");
-        assert!(oid.is_some(), "phải commit được sau khi xoá lock");
+        assert_eq!(reopened.log(10).expect("log").len(), 2);
+    }
+
+    #[test]
+    fn fresh_index_lock_is_not_stolen() {
+        let dir = vault(&[("a.md", "a\n")]);
+        let repo = GitRepo::open_or_init(dir.path()).expect("init");
+        let lock = dir.path().join(".git/index.lock");
+        fs::write(&lock, "writer đang chạy").expect("lock");
+
+        // Lock vừa tạo → phải coi là của process khác, không xoá.
+        assert!(!repo
+            .clear_index_lock_if_stale(STALE_LOCK_AFTER)
+            .expect("check"));
+        assert!(lock.exists(), "không được xoá lock còn mới");
+        fs::remove_file(&lock).expect("dọn");
     }
 
     #[test]
@@ -494,11 +564,7 @@ mod tests {
         let start = std::time::Instant::now();
         let oid = repo.commit_all("500 file").expect("commit").expect("có");
         let elapsed = start.elapsed();
-        println!(
-            "commit 500 file: {} ms ({} objects)",
-            elapsed.as_millis(),
-            oid.len()
-        );
+        println!("commit 500 file: {} ms", elapsed.as_millis());
         assert!(
             elapsed < std::time::Duration::from_secs(2),
             "quá 2s: {elapsed:?}"
