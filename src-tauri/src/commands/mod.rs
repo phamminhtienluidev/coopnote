@@ -368,7 +368,6 @@ fn build_sync_status(root: &Path) -> Result<SyncStatus> {
         return Ok(unconfigured_status("chưa phải git repo"));
     };
     let config = read_sync_config(&repo);
-    let branch = repo.current_branch().ok();
     let merging = repo.merge_in_progress();
     let conflicts = if merging {
         repo.conflicts().unwrap_or_default()
