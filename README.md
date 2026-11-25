@@ -28,6 +28,7 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/M4.md](docs/M4.md) | Báo cáo M4: FTS5, backlinks, link mồ côi |
 | [docs/M5.md](docs/M5.md) | Báo cáo M5: Git local, chaos gate `git fsck`, 2 bug cross-platform |
 | [docs/M5.5.md](docs/M5.5.md) | Báo cáo M5.5: API auth trên Workers, Argon2id, refresh rotate, client keyring, 16+5 test |
+| [docs/M6a.md](docs/M6a.md) | Báo cáo M6a: team, invite theo email (B3), role, chuyển owner, 14 test |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

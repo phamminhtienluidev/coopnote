@@ -99,6 +99,9 @@ export const env = createEnv();
 export async function resetDb(): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM dev_emails"),
+    env.DB.prepare("DELETE FROM invites"),
+    env.DB.prepare("DELETE FROM memberships"),
+    env.DB.prepare("DELETE FROM teams"),
     env.DB.prepare("DELETE FROM auth_tokens"),
     env.DB.prepare("DELETE FROM sessions"),
     env.DB.prepare("DELETE FROM users"),

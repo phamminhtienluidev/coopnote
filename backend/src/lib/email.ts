@@ -22,15 +22,7 @@ function bodyFor(kind: AuthMailKind, token: string): string {
  * Ở môi trường không phải production, email được ghi vào bảng `dev_emails`
  * để test và dev đọc token.
  */
-export async function sendAuthMail(
-  env: Env,
-  kind: AuthMailKind,
-  to: string,
-  token: string,
-): Promise<void> {
-  const subject = SUBJECTS[kind];
-  const text = bodyFor(kind, token);
-
+async function deliver(env: Env, to: string, subject: string, text: string): Promise<void> {
   if (env.ENVIRONMENT === "production") {
     if (!env.EMAIL_WEBHOOK_URL) {
       // Không nuốt lỗi: production mà không gửi được email thì verify/reset vô dụng.
@@ -57,4 +49,29 @@ export async function sendAuthMail(
   )
     .bind(newId(), to, subject, text, nowSec())
     .run();
+}
+
+export async function sendAuthMail(
+  env: Env,
+  kind: AuthMailKind,
+  to: string,
+  token: string,
+): Promise<void> {
+  await deliver(env, to, SUBJECTS[kind], bodyFor(kind, token));
+}
+
+export async function sendInviteMail(
+  env: Env,
+  to: string,
+  token: string,
+  teamName: string,
+  role: string,
+): Promise<void> {
+  await deliver(
+    env,
+    to,
+    `Lời mời vào team "${teamName}" trên coopnote`,
+    `Bạn được mời vào team "${teamName}" với vai trò ${role}.\n\nMã tham gia: ${token}\n\n` +
+      `Mã hết hạn sau 7 ngày và chỉ dùng được với email này. Nếu không phải bạn, bỏ qua email.`,
+  );
 }

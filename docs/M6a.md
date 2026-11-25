@@ -1,0 +1,64 @@
+# M6a — Team / invite / role (báo cáo)
+
+Ngày: 2026-11-25 · Trạng thái: **server xong, UI quản lý team chưa làm**
+
+Quyết định **B3 đã chốt: lời mời bắt buộc đúng email được mời** (link rò rỉ không cho người lạ vào).
+
+## Đã làm — `backend/`
+
+| Hạng mục | Chi tiết |
+|---|---|
+| Schema | `migrations/0002_teams.sql`: `teams`, `memberships` (role owner/editor/viewer, status active/removed), `invites` |
+| Tạo team | bắt buộc **email đã xác nhận** (B2: verify chặn share); tạo team + membership owner trong 1 batch |
+| Lời mời | owner/editor mời; vai trò mời chỉ `editor`/`viewer`; token 24B lưu SHA-256, hạn 7 ngày, dùng 1 lần |
+| Nhận lời mời | **403 `invite_email_mismatch`** nếu email tài khoản khác email được mời (B3) |
+| Xem trước lời mời | trả team name, role, email + `matches` (đúng email hiện tại hay không) |
+| Xoá thành viên | owner xoá người khác; thành viên tự rời được; **owner không tự rời** → `transfer_owner_first` |
+| Đổi vai trò | owner only, không đụng owner |
+| Chuyển owner | owner only; owner cũ → editor, `teams.owner_id` cập nhật |
+| Không lộ tồn tại | người ngoài gọi `/teams/:id` → **404** (không 403) |
+| Email | `sendInviteMail` dùng chung webhook/dev-outbox; subject chứa tên team |
+
+### Endpoint
+
+| Method | Path | Quyền |
+|---|---|---|
+| GET | `/teams` | mọi user đã đăng nhập (chỉ team còn là member) |
+| POST | `/teams` | user đã verify email |
+| GET | `/teams/:id` | member active |
+| POST | `/teams/:id/invites` | owner/editor đã verify |
+| GET | `/invites/:token` | user đã đăng nhập (chỉ xem trước) |
+| POST | `/invites/:token/accept` | đúng email + đã verify |
+| DELETE | `/teams/:id/members/:uid` | owner (hoặc chính mình, trừ owner) |
+| PATCH | `/teams/:id/members/:uid` | owner |
+| POST | `/teams/:id/owner` | owner |
+
+## Kiểm chứng
+
+| Bước | Kết quả |
+|---|---|
+| `npm run typecheck` | ✅ |
+| `npm test` | ✅ **30/30** (16 auth + **14 team**) |
+| Thời gian | ~4.8 s (Argon2id thật cho mỗi lần signup) |
+
+14 ca team: tạo team → owner; chưa verify → 403; tên rỗng → 400; mời + nhận đúng email; mã dùng
+1 lần; sai email → 403 và không vào team; xem trước `matches` đúng/sai; viewer không mời được;
+không mời được role owner; lời mời hết hạn → 400; người ngoài → 404; owner xoá member → mất quyền;
+owner tự rời → 400 `transfer_owner_first`; chuyển owner đúng; member không đổi role người khác.
+
+## Còn lại của M6a
+
+| # | Việc | Ghi chú |
+|---|---|---|
+| 1 | UI: danh sách team, tạo team, mời qua email, nhận lời mời (dán mã), danh sách thành viên + đổi role/xoá | cần trước khi coi M6a xong |
+| 2 | Server: giới hạn số lời mời đang chờ mỗi team (hiện chỉ rate limit theo IP 30/giờ) | nhỏ |
+| 3 | Server: dọn invite hết hạn (cron) | cùng cron với rate_limits ở M5.5 |
+
+## Ghi chú thiết kế
+
+- `memberships.status = 'removed'` thay vì xoá row: giữ lịch sử, và nhận lại lời mời chỉ cần
+  `ON CONFLICT ... UPDATE status='active'` (đã làm trong accept).
+- Không có endpoint "liệt kê lời mời đang chờ" — owner chưa xem lại được mình đã mời ai. Thêm khi
+  làm UI nếu cần.
+- Quyền team **chưa** gắn với Git: mint token GitHub là M6b, và ở đó phải kiểm tra membership
+  trước khi cấp token (gate của M6b).

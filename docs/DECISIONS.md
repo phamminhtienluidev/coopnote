@@ -307,7 +307,7 @@ một lần commit phải làm lại; đổi lại là app luôn tự hồi ph�
 | Q5 | Cho phép mở nhiều vault cùng lúc ở v1? | State management | Trước M2 |
 | **B1** | ~~Backend: TS Workers hay Rust axum?~~ → **đã chốt: Cloudflare Workers (TypeScript)** (ADR-020) | Ngôn ngữ, chi phí, tốc độ làm | Xong (2026-11-25) |
 | **B2** | ~~Verify email có chặn dùng app?~~ → **đã chốt: không chặn, chỉ chặn tạo team/share** | UX đăng ký | Xong (2026-11-25) |
-| **B3** | Invite bắt buộc đúng email, hay cho phép link mở cho bất kỳ ai? | Rò rỉ link mời | Trước M6a |
+| **B3** | ~~Invite bắt buộc đúng email?~~ → **đã chốt: bắt buộc đúng email được mời** | Rò rỉ link mời | Xong (2026-11-25) |
 | **B4** | Owner revoke GitHub App → team chuyển local-only hay chặn đồng bộ? | Xử lý lỗi | Trước M6b |
 | **B5** | Domain backend (`api.coopnote.app`?) và địa chỉ gửi email | Cấu hình DNS + email provider | Trước M5.5 |
 
