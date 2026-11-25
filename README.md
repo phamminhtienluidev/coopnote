@@ -9,7 +9,7 @@
 Luồng chính: đăng nhập bằng email → viết ghi chú ngay (local) → khi cần chia sẻ mới tạo team,
 backend tạo repo private trên GitHub của owner và cấp token ngắn hạn cho từng thành viên.
 
-> Trạng thái: **Phase 0 → M5 xong (gate đạt)** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks, Git local (commit/lịch sử/khôi phục 1 file, chống ghi đè file bị sửa ngoài, tự phục hồi lock sau crash, chaos 100× `kill -9` + `git fsck` sạch trên CI). Backend mới ở mức spec (M5.5).
+> Trạng thái: **Phase 0 → M5 xong (gate đạt)** — editor, autosave, watcher, round-trip có property test, index SQLite + FTS5 (tìm không dấu), Table/Kanban, backlinks, Git local (commit/lịch sử/khôi phục 1 file, chống ghi đè file bị sửa ngoài, tự phục hồi lock sau crash, chaos 100× `kill -9` + `git fsck` sạch trên CI). Backend auth (M5.5) đã có server Workers + D1 với 16 test; UI đăng nhập chưa nối.
 >
 > Build/installer làm trên GitHub Actions (`.github/workflows/build.yml`) — artifact Windows/macOS/Linux; CI 3 OS: `.github/workflows/ci.yml`.
 
@@ -20,13 +20,14 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kiến trúc, tech stack, data model, IPC, ngân sách hiệu năng |
 | [docs/BACKEND.md](docs/BACKEND.md) | Spec backend: auth, team, invite, GitHub App, mint token, bảo mật |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Lộ trình M0 → M9 + M5.5/M6a-c, test gate từng mốc |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | 19 ADR + câu hỏi còn mở |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 20 ADR + câu hỏi còn mở |
 | [docs/PHASE-0.md](docs/PHASE-0.md) | Báo cáo Phase 0 kèm kết quả kiểm chứng |
 | [docs/M1.md](docs/M1.md) | Báo cáo M1: editor, watcher, round-trip, bug đã sửa |
 | [docs/M2.md](docs/M2.md) | Báo cáo M2: index SQLite, sync incremental, rebuild |
 | [docs/M3.md](docs/M3.md) | Báo cáo M3: Table/Kanban, sửa 1 dòng frontmatter, hoàn tác |
 | [docs/M4.md](docs/M4.md) | Báo cáo M4: FTS5, backlinks, link mồ côi |
 | [docs/M5.md](docs/M5.md) | Báo cáo M5: Git local, chaos gate `git fsck`, 2 bug cross-platform |
+| [docs/M5.5.md](docs/M5.5.md) | Báo cáo M5.5: API auth trên Workers, Argon2id, refresh rotate, 16 test |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

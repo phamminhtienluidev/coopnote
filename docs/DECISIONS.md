@@ -305,8 +305,8 @@ một lần commit phải làm lại; đổi lại là app luôn tự hồi ph�
 | Q3 | Windows-only v1 hay 3 OS ngay? | CI + đóng gói, giảm ~20% công | Trước M8 |
 | Q4 | ~~Auto-commit mặc định bật hay tắt?~~ → **đã chốt: bật sau khi người dùng bật lịch sử; debounce 20s sau lần lưu cuối** | UX + số commit rác | Xong (M5) |
 | Q5 | Cho phép mở nhiều vault cùng lúc ở v1? | State management | Trước M2 |
-| **B1** | Backend: **TypeScript (Cloudflare Workers, $0)** hay **Rust (axum + VPS, ~$5/th)**? | Ngôn ngữ, chi phí, tốc độ làm | Trước M5.5 |
-| **B2** | Verify email có chặn dùng app, hay chỉ chặn tạo team? | UX đăng ký | Trước M5.5 |
+| **B1** | ~~Backend: TS Workers hay Rust axum?~~ → **đã chốt: Cloudflare Workers (TypeScript)** (ADR-020) | Ngôn ngữ, chi phí, tốc độ làm | Xong (2026-11-25) |
+| **B2** | ~~Verify email có chặn dùng app?~~ → **đã chốt: không chặn, chỉ chặn tạo team/share** | UX đăng ký | Xong (2026-11-25) |
 | **B3** | Invite bắt buộc đúng email, hay cho phép link mở cho bất kỳ ai? | Rò rỉ link mời | Trước M6a |
 | **B4** | Owner revoke GitHub App → team chuyển local-only hay chặn đồng bộ? | Xử lý lỗi | Trước M6b |
 | **B5** | Domain backend (`api.coopnote.app`?) và địa chỉ gửi email | Cấu hình DNS + email provider | Trước M5.5 |
@@ -314,3 +314,28 @@ một lần commit phải làm lại; đổi lại là app luôn tự hồi ph�
 **Đã chốt trong đợt 2026-11-24:** tên `coopnote` · đăng nhập bắt buộc (email + mật khẩu) ·
 repo team thuộc GitHub của owner · repo cá nhân thuộc GitHub của user · member **không** cần
 tài khoản GitHub · backend **không** lưu nội dung note · có verify + reset qua email.
+
+**Đã chốt trong đợt 2026-11-25:** B1 backend = Cloudflare Workers (TypeScript) · B2 chưa verify vẫn
+dùng app local được, chỉ chặn tạo team/share · Q4 auto-commit bật sau khi bật lịch sử (debounce 20s).
+
+---
+
+## ADR-020 · Backend: Cloudflare Workers (TypeScript)
+
+**Trạng thái:** Đã chốt (2026-11-25) — thay câu hỏi B1
+
+**Quyết định:** Backend (auth, team, invite, mint token GitHub) viết bằng **TypeScript trên
+Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client gọi API qua Rust core.
+
+**Lý do:**
+- $0 khi chưa có user; không phải trông VPS, không phải lo TLS/backup/uptime.
+- D1 là SQLite → cùng mô hình dữ liệu với index local, dễ đọc/kiểm tra.
+- Argon2id chạy được bằng WASM (`hash-wasm`), JWT bằng `jose`; đã kiểm bằng 16 test.
+
+**Hệ quả / rủi ro chấp nhận:**
+- Repo có thêm một ngôn ngữ (TS) bên cạnh Rust — chấp nhận để đổi lấy vận hành bằng 0.
+- Phụ thuộc Cloudflare: muốn rời đi phải viết lại tầng HTTP + đổi D1 sang Postgres/SQLite khác.
+- Giới hạn CPU free tier 10ms/request: Argon2id 19 MiB/2 vòng có thể chạm ngưỡng → cần đo trên
+  Workers thật trước khi mở đăng ký công khai; nếu vượt thì giảm `memorySize` hoặc dùng paid plan.
+- Test hiện chạy trên Node + `node:sqlite` (SQLite thật), **không phải workerd** → phải smoke test
+  trên Workers trước khi deploy.

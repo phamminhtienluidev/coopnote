@@ -7,6 +7,8 @@ node_modules/
 /dist/
 .env
 .env.local
+.dev.vars
+.wrangler/
 .npm-install.log
 
 # Tauri
