@@ -564,6 +564,7 @@ mod tests {
         let start = std::time::Instant::now();
         let oid = repo.commit_all("500 file").expect("commit").expect("có");
         let elapsed = start.elapsed();
+        assert_eq!(oid.len(), 40);
         println!("commit 500 file: {} ms", elapsed.as_millis());
         assert!(
             elapsed < std::time::Duration::from_secs(2),
