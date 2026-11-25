@@ -120,6 +120,14 @@ struct RepoResult {
     repo: RepoInfo,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoToken {
+    pub token: String,
+    pub expires_at: String,
+    pub repo: RepoInfo,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingInvite {
@@ -337,6 +345,16 @@ impl AuthApi {
 
     pub fn invite_preview(&self, access: &str, token: &str) -> Result<InvitePreview> {
         let (status, text) = self.get(&format!("/invites/{token}"), Some(access))?;
+        parse(status, &text)
+    }
+
+    /// Mint token cho đúng repo (≤1h). Server kiểm membership trước khi cấp.
+    pub fn repo_token(&self, access: &str, repo_id: &str) -> Result<RepoToken> {
+        let (status, text) = self.post(
+            &format!("/repos/{repo_id}/token"),
+            &serde_json::json!({}),
+            Some(access),
+        )?;
         parse(status, &text)
     }
 

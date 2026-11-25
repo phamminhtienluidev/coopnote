@@ -26,6 +26,13 @@ pub struct SyncStatus {
     pub remote: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub incoming: Option<u32>,
+    pub ahead: usize,
+    pub behind: usize,
+    pub configured: bool,
+    pub merge_in_progress: bool,
+    pub conflicts: Vec<coopnote_core::git::remote::ConflictInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -316,32 +323,230 @@ pub fn backlinks(state: State<'_, AppState>, path: String) -> Result<Vec<Backlin
     index.backlinks(&meta.id)
 }
 
+// ---------------------------------------------------------------------------
+// M7 — Sync với remote (GitHub qua installation token hoặc file:// khi dev)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultSyncConfig {
+    team_id: String,
+    repo_id: String,
+    remote: String,
+}
+
+const SYNC_CONFIG_FILE: &str = "coopnote-sync.json";
+
+fn read_sync_config(repo: &GitRepo) -> Option<VaultSyncConfig> {
+    let text = std::fs::read_to_string(repo.git_dir().join(SYNC_CONFIG_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn write_sync_config(repo: &GitRepo, config: &VaultSyncConfig) -> Result<()> {
+    let text = serde_json::to_string_pretty(config)
+        .map_err(|err| AppError::Unsupported(format!("config sync: {err}")))?;
+    vault_fs::atomic_write(&repo.git_dir().join(SYNC_CONFIG_FILE), text.as_bytes())
+}
+
+fn unconfigured_status(message: &str) -> SyncStatus {
+    SyncStatus {
+        state: "local".into(),
+        message: message.to_string(),
+        remote: None,
+        incoming: None,
+        ahead: 0,
+        behind: 0,
+        configured: false,
+        merge_in_progress: false,
+        conflicts: Vec::new(),
+        team_id: None,
+    }
+}
+
+fn build_sync_status(root: &Path) -> Result<SyncStatus> {
+    let Ok(repo) = GitRepo::open(root) else {
+        return Ok(unconfigured_status("chưa phải git repo"));
+    };
+    let config = read_sync_config(&repo);
+    let branch = repo.current_branch().ok();
+    let merging = repo.merge_in_progress();
+    let conflicts = if merging {
+        repo.conflicts().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let (ahead, behind) = repo.ahead_behind().unwrap_or((0, 0));
+    let has_upstream = repo.has_upstream();
+
+    let state = if merging {
+        "conflict"
+    } else if config.is_none() || !has_upstream {
+        "local"
+    } else if behind > 0 {
+        "incoming"
+    } else if ahead > 0 {
+        "local"
+    } else {
+        "synced"
+    };
+
+    let message = if merging {
+        format!("{} file xung đột", conflicts.len())
+    } else if config.is_none() {
+        "chưa gắn team/repo".to_string()
+    } else if !has_upstream {
+        "chưa kéo từ remote lần nào".to_string()
+    } else if behind > 0 {
+        format!("{behind} commit mới từ remote")
+    } else if ahead > 0 {
+        format!("{ahead} commit chưa đẩy")
+    } else {
+        "đã đồng bộ".to_string()
+    };
+
+    Ok(SyncStatus {
+        state: state.into(),
+        message,
+        remote: config.as_ref().map(|value| value.remote.clone()),
+        incoming: if behind > 0 {
+            Some(behind as u32)
+        } else {
+            None
+        },
+        ahead,
+        behind,
+        configured: config.is_some(),
+        merge_in_progress: merging,
+        conflicts,
+        team_id: config.map(|value| value.team_id),
+    })
+}
+
+/// Token cho repo của team. Không cấu hình backend (dev, file:// remote) → None.
+fn maybe_repo_token(state: &AppState, config: &VaultSyncConfig) -> Result<Option<String>> {
+    let backend_configured = state
+        .auth
+        .lock()
+        .map_err(|_| AppError::Unsupported("auth state bị poison".into()))?
+        .api
+        .is_some();
+    if !backend_configured {
+        return Ok(None);
+    }
+    let (api, access) = api_and_access(state)?;
+    Ok(Some(api.repo_token(&access, &config.repo_id)?.token))
+}
+
 #[tauri::command]
 pub fn sync_status(state: State<'_, AppState>) -> Result<SyncStatus> {
     let guard = state
         .vault
         .lock()
         .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
-
     let Some(vault) = guard.as_ref() else {
-        return Ok(SyncStatus {
-            state: "local".into(),
-            message: "Chưa mở vault".into(),
-            remote: None,
-            incoming: None,
-        });
+        return Ok(unconfigured_status("chưa mở vault"));
     };
+    build_sync_status(vault.root())
+}
 
-    Ok(SyncStatus {
-        state: "local".into(),
-        message: if vault.is_git_repo() {
-            "chưa cấu hình remote".into()
-        } else {
-            "chưa phải git repo".into()
+/// Gắn vault với repo của team: đặt remote + lưu config trong `.git`.
+#[tauri::command]
+pub fn sync_bind(state: State<'_, AppState>, team_id: String) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    let (api, access) = api_and_access(&state)?;
+    let setup = api.repo_setup(&access, &team_id)?;
+    let repo_info = setup
+        .repo
+        .ok_or_else(|| AppError::Unsupported("team chưa có repo GitHub".into()))?;
+
+    let repo = GitRepo::open_or_init(&root)?;
+    let remote = format!("https://github.com/{}.git", repo_info.full_name);
+    repo.set_remote(&remote)?;
+    write_sync_config(
+        &repo,
+        &VaultSyncConfig {
+            team_id,
+            repo_id: repo_info.id,
+            remote,
         },
-        remote: None,
-        incoming: None,
-    })
+    )?;
+    build_sync_status(&root)
+}
+
+#[tauri::command]
+pub fn sync_pull(state: State<'_, AppState>) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    let repo = GitRepo::open(&root)?;
+    let config = read_sync_config(&repo)
+        .ok_or_else(|| AppError::Unsupported("vault chưa gắn team/repo".into()))?;
+    let token = maybe_repo_token(&state, &config)?;
+    repo.pull(token.as_deref())?;
+    build_sync_status(&root)
+}
+
+#[tauri::command]
+pub fn sync_push(state: State<'_, AppState>) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    let repo = GitRepo::open(&root)?;
+    let config = read_sync_config(&repo)
+        .ok_or_else(|| AppError::Unsupported("vault chưa gắn team/repo".into()))?;
+    // Đảm bảo mọi thay đổi đang có được commit trước khi đẩy.
+    if repo.status()?.changed > 0 {
+        repo.commit_all("coopnote: đồng bộ tự động")?;
+    }
+    let token = maybe_repo_token(&state, &config)?;
+    repo.push(token.as_deref())?;
+    build_sync_status(&root)
+}
+
+#[tauri::command]
+pub fn sync_conflicts(
+    state: State<'_, AppState>,
+) -> Result<Vec<coopnote_core::git::remote::ConflictInfo>> {
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.conflicts()
+}
+
+#[tauri::command]
+pub fn sync_resolve(
+    state: State<'_, AppState>,
+    path: String,
+    resolution: String,
+    custom: Option<String>,
+) -> Result<SyncStatus> {
+    use coopnote_core::git::remote::Resolution;
+    let parsed = match resolution.as_str() {
+        "ours" => Resolution::Ours,
+        "theirs" => Resolution::Theirs,
+        "custom" => Resolution::Custom,
+        other => {
+            return Err(AppError::InvalidInput(format!(
+                "cách giải quyết không hợp lệ: {other}"
+            )))
+        }
+    };
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.resolve_conflict(&path, parsed, custom.as_deref())?;
+    build_sync_status(&root)
+}
+
+#[tauri::command]
+pub fn sync_finish_merge(
+    state: State<'_, AppState>,
+    message: Option<String>,
+) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    let repo = GitRepo::open(&root)?;
+    repo.finish_merge(&message.unwrap_or_else(|| "coopnote: merge từ remote".into()))?;
+    build_sync_status(&root)
+}
+
+/// Huỷ merge — chỉ chạy khi người dùng bấm (đây là chỗ duy nhất dùng reset cứng).
+#[tauri::command]
+pub fn sync_abort(state: State<'_, AppState>) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    GitRepo::open(&root)?.abort_merge()?;
+    build_sync_status(&root)
 }
 
 // ---------------------------------------------------------------------------

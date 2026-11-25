@@ -7,9 +7,10 @@
 
 use crate::error::{AppError, Result};
 use crate::git::GitRepo;
+use git2::build::CheckoutBuilder;
 use git2::{
-    AutotagOption, CheckoutBuilder, Cred, FetchOptions, MergeOptions, Oid, PushOptions,
-    RemoteCallbacks, RepositoryState, ResetType,
+    AutotagOption, Cred, FetchOptions, MergeOptions, Oid, PushOptions, RemoteCallbacks,
+    RepositoryState, ResetType,
 };
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +71,7 @@ impl GitRepo {
         self.raw()
             .find_remote("origin")
             .ok()
-            .and_then(|remote| remote.url().map(str::to_string))
+            .and_then(|remote| remote.url().ok().map(str::to_string))
     }
 
     pub fn set_remote(&self, url: &str) -> Result<()> {
@@ -105,6 +106,10 @@ impl GitRepo {
             })?)),
             Err(_) => Ok(None),
         }
+    }
+
+    pub fn has_upstream(&self) -> bool {
+        self.upstream_oid().ok().flatten().is_some()
     }
 
     pub fn ahead_behind(&self) -> Result<(usize, usize)> {

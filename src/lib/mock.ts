@@ -11,7 +11,7 @@ import type {
   Backlink,
   CommitInfo,
   GitStatus,
-  IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncStatus, TablePage, TreeNode } from "./types";
+  IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncConflict, SyncStatus, TablePage, TreeNode } from "./types";
 
 /**
  * Dữ liệu giả cho Phase 0 — chỉ dùng khi chạy `npm run dev` trong browser
@@ -303,7 +303,16 @@ export const mockIndexStatus: IndexStatus = {
 export const mockSyncStatus: SyncStatus = {
   state: "local",
   message: "chưa cấu hình remote",
+  ahead: 0,
+  behind: 0,
+  configured: false,
+  mergeInProgress: false,
+  conflicts: [],
 };
+
+export function mockSyncConflicts(): SyncConflict[] {
+  return [];
+}
 // --- Auth giả lập cho browser dev: backend chưa cấu hình → app chạy local ---
 export function mockAuthState(): AuthState {
   return {

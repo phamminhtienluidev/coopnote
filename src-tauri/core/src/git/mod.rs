@@ -71,6 +71,11 @@ impl GitRepo {
         &self.repo
     }
 
+    /// Thư mục `.git` (nơi đặt config sync riêng của app, không commit).
+    pub fn git_dir(&self) -> &Path {
+        self.repo.path()
+    }
+
     pub fn is_repo(root: &Path) -> bool {
         Repository::open(root).is_ok()
     }

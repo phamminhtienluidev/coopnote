@@ -5,6 +5,7 @@ import { errInfo } from "@/lib/errors";
 import type {
   AuthState,
   RepoSetup,
+  SyncStatus,
   InvitePreview,
   PendingInvite,
   TeamDetail,
@@ -16,9 +17,10 @@ interface Props {
   open: boolean;
   auth: AuthState | null;
   onClose: () => void;
+  onSyncChanged?: (status: SyncStatus) => void;
 }
 
-export function TeamPanel({ open, auth, onClose }: Props) {
+export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [repoSetup, setRepoSetup] = useState<RepoSetup | null>(null);
@@ -316,6 +318,22 @@ export function TeamPanel({ open, auth, onClose }: Props) {
                         }
                       >
                         Sao chép link
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-variant="primary"
+                        style={{ height: 22, fontSize: 11 }}
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            const next = await ipc.syncBind(selected.id);
+                            onSyncChanged?.(next);
+                            setNotice("Đã gắn vault này với repo của team. Mở Đồng bộ để kéo/đẩy.");
+                          })
+                        }
+                      >
+                        Đồng bộ vault này
                       </button>
                     </div>
                   ) : !repoSetup?.githubConnected ? (

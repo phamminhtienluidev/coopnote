@@ -187,11 +187,24 @@ export interface SaveResult {
 
 export type SyncState = "local" | "syncing" | "synced" | "incoming" | "error" | "conflict";
 
+export interface SyncConflict {
+  path: string;
+  ours: string;
+  theirs: string;
+  base: string | null;
+}
+
 export interface SyncStatus {
   state: SyncState;
   message: string;
   remote?: string;
   incoming?: number;
+  ahead: number;
+  behind: number;
+  configured: boolean;
+  mergeInProgress: boolean;
+  conflicts: SyncConflict[];
+  teamId?: string;
 }
 
 export interface SearchHit {

@@ -18,6 +18,7 @@ import type {
   NoteUpdate,
   SaveResult,
   SearchHit,
+  SyncConflict,
   SyncStatus,
   TablePage,
   TreeNode,
@@ -45,6 +46,7 @@ import {
   mockSearch,
   mockSetProp,
   mockSyncStatus,
+  mockSyncConflicts,
   mockTablePage,
   mockVaultTree,
 } from "./mock";
@@ -115,6 +117,39 @@ export const ipc = {
   /** Note đang trỏ tới note này qua [[...]]. */
   backlinks(path: string): Promise<Backlink[]> {
     return isTauri() ? invoke("backlinks", { path }) : Promise.resolve(mockBacklinks(path));
+  },
+
+  // --- Sync (M7) ---
+  syncBind(teamId: string): Promise<SyncStatus> {
+    return isTauri() ? invoke("sync_bind", { teamId }) : Promise.resolve(mockSyncStatus);
+  },
+
+  syncPull(): Promise<SyncStatus> {
+    return isTauri() ? invoke("sync_pull") : Promise.resolve(mockSyncStatus);
+  },
+
+  syncPush(): Promise<SyncStatus> {
+    return isTauri() ? invoke("sync_push") : Promise.resolve(mockSyncStatus);
+  },
+
+  syncConflicts(): Promise<SyncConflict[]> {
+    return isTauri() ? invoke("sync_conflicts") : Promise.resolve(mockSyncConflicts());
+  },
+
+  syncResolve(path: string, resolution: "ours" | "theirs" | "custom", custom?: string): Promise<SyncStatus> {
+    return isTauri()
+      ? invoke("sync_resolve", { path, resolution, custom: custom ?? null })
+      : Promise.resolve(mockSyncStatus);
+  },
+
+  syncFinishMerge(message?: string): Promise<SyncStatus> {
+    return isTauri()
+      ? invoke("sync_finish_merge", { message: message ?? null })
+      : Promise.resolve(mockSyncStatus);
+  },
+
+  syncAbort(): Promise<SyncStatus> {
+    return isTauri() ? invoke("sync_abort") : Promise.resolve(mockSyncStatus);
   },
 
   // --- Git local (M5) ---

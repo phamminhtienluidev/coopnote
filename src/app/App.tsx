@@ -11,6 +11,7 @@ import { KanbanView } from "@/features/kanban/KanbanView";
 import { HistoryPanel } from "@/features/git/HistoryPanel";
 import { AuthGate } from "@/features/auth/AuthGate";
 import { TeamPanel } from "@/features/team/TeamPanel";
+import { SyncPanel } from "@/features/sync/SyncPanel";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
 import { pickVaultDirectory } from "@/lib/dialog";
 import type {
@@ -65,6 +66,7 @@ export function App() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [teamsOpen, setTeamsOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const timer = useRef<number | undefined>(undefined);
@@ -626,6 +628,7 @@ export function App() {
           onCommit={() => void commitNow()}
           onOpenHistory={() => setHistoryOpen(true)}
           onOpenTeams={() => setTeamsOpen(true)}
+          onOpenSync={() => setSyncOpen(true)}
           auth={auth}
           onLogout={() => {
             void (async () => {
@@ -639,7 +642,25 @@ export function App() {
         />
       </div>
 
-      <TeamPanel open={teamsOpen} auth={auth} onClose={() => setTeamsOpen(false)} />
+      <TeamPanel
+        open={teamsOpen}
+        auth={auth}
+        onClose={() => setTeamsOpen(false)}
+        onSyncChanged={(next) => {
+          setSync(next);
+          setDataVersion((v) => v + 1);
+        }}
+      />
+
+      <SyncPanel
+        open={syncOpen}
+        status={sync}
+        onClose={() => setSyncOpen(false)}
+        onChanged={(next) => {
+          setSync(next);
+          setDataVersion((v) => v + 1);
+        }}
+      />
 
       <HistoryPanel
         open={historyOpen}
