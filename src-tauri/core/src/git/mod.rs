@@ -10,7 +10,6 @@ use crate::error::{AppError, Result};
 use git2::{Commit, DiffOptions, IndexAddOption, Oid, Repository, Signature, Sort, StatusOptions};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 pub const DEFAULT_NAME: &str = "coopnote";
 pub const DEFAULT_EMAIL: &str = "local@coopnote.app";
@@ -250,9 +249,14 @@ impl GitRepo {
 fn to_info(commit: &Commit<'_>) -> CommitInfo {
     CommitInfo {
         id: commit.id().to_string(),
-        summary: commit.summary().unwrap_or("(không có mô tả)").to_string(),
+        summary: commit
+            .summary()
+            .ok()
+            .flatten()
+            .unwrap_or("(không có mô tả)")
+            .to_string(),
         time: commit.time().seconds(),
-        author: commit.author().name().unwrap_or("?").to_string(),
+        author: commit.author().name().ok().unwrap_or("?").to_string(),
     }
 }
 
