@@ -32,13 +32,13 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45594881132](https://github.com/phamminhtienluidev/coopnote/actions/runs/45594881132)): 70/70 test ubuntu+macOS, 69/69 Windows, clippy/fmt sạch; chaos **100× kill -9** → 12.164 commit, `git fsck --full --strict` sạch, cây sạch; commit 500 file **65 ms**; chặn ghi đè file sửa ngoài (ADR-018); tự phục hồi lock mồ côi (ADR-019); `docs/M5.md` | chỉ còn **bấm thử UI trên app thật** |
 | 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, cron dọn dữ liệu · client: Rust `ureq` + keyring + `AuthGate`; core **75/75**, backend **36/36**; `docs/M5.5.md` | ① provider email (B5) ② deploy theo `docs/DEPLOY.md` + smoke test ③ đo CPU Argon2id ④ bấm thử UI |
 | 8 | **M6a** — Team/invite/role | 🟡 gate đạt | server: 11 endpoint (tạo team phải verify, mời theo **email** B3, accept 1 lần, role, chuyển owner, 50 lời mời chờ/team, huỷ lời mời, người ngoài → 404) · UI: `TeamPanel` đầy đủ · **36/36** test backend; `docs/M6a.md` | chỉ còn bấm thử UI trên app thật (cần deploy) |
-| 9 | **M6b** — GitHub App + mint token | 🟡 gate đạt | App 5920848 đã cài · JWT RS256, setup state 10m, webhook HMAC, bind/tạo repo, mint token 1 repo ≤1h · xác minh thật: commit 201/200, repo khác 404, DELETE 204 · UI TeamPanel (link cài, tạo repo, tự dò, bind) · **51/51** test backend; `docs/M6b.md` | ① client clone/pull/push → **M7** ② deploy + webhook URL |
+| 10 | **M7** — Conflict UI + sync | 🟡 gate đạt (chưa chạy GitHub thật) | `core/git/remote`: clone/fetch/pull/push, ff chỉ khi worktree sạch, merge + conflict ours/theirs/base, resolve, finish, abort, phát hiện merge dở · `SyncPanel` (kéo/đẩy, 2 cột + tự sửa, huỷ merge) · **7 test** (core 90/90); `docs/M7.md` | ① chạy với GitHub thật ② polling ③ auto pull-rồi-push ④ join team máy mới (M6c) |
 | 10 | **M6c** — Repo cá nhân | ⬜ | spec | toàn bộ |
 | 11 | **M7** — Conflict UI | ⬜ | — | toàn bộ |
 | 12 | **M8** — Ảnh & đính kèm | 🟡 lõi xong | `core/assets`: magic bytes, chặn 100MB, SHA-1 dedupe, `.assets/YYYY/MM/<sha1>.<ext>`, atomic write, **8 test** · UI: dán clipboard → nén WebP ≤2048px → chèn ảnh, `data-rel` giữ markdown portable · core **83/83**; `docs/M8.md` | ① bấm thử GUI ② đo tỉ lệ nén ③ placeholder khi ảnh bị xoá ④ kéo–thả file |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 8/13.** Theo khối lượng ước tính: ~78% (M8 lõi + M6b server xong).
+**Tiến độ theo số mốc: 9/13.** Theo khối lượng ước tính: ~85%.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.
@@ -250,7 +250,7 @@ Không có scenario nào login/logout làm mất note local.
 
 ---
 
-## M7 — Conflict UI (Tuần 5)
+## M7 — Conflict UI (Tuần 5) 🟡 **gate đạt 2026-11-25** (`docs/M7.md`)
 
 ### Test
 - 2 clone sửa **cùng 1 dòng** → 3 pane, resolve sạch, không còn conflict marker.
