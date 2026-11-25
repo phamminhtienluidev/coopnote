@@ -56,6 +56,10 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
+      # generate_context! cần frontendDist tồn tại; rust job không build frontend.
+      - name: Tạo dist rỗng
+        run: mkdir -p ../dist && printf '<!doctype html><title>ci</title>' > ../dist/index.html
+
       - name: fmt
         run: cargo fmt --all -- --check
 
@@ -105,6 +109,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+
+      - name: Tạo dist rỗng
+        run: mkdir -p ../dist && printf '<!doctype html><title>ci</title>' > ../dist/index.html
 
       - name: Build binary
         run: cargo build

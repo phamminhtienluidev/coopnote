@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use coopnote_core::auth::{self, AuthStatus};
 use coopnote_core::error::{AppError, Result};
-use coopnote_core::git::{CommitInfo, GitRepo, StatusSummary};
+use coopnote_core::git::{CommitInfo, GitRepo};
 use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
