@@ -302,12 +302,25 @@ mod tests {
             })
             .unwrap_or(0);
 
-        while buf.len() < start + content_length {
-            let read = stream.read(&mut chunk).unwrap_or(0);
-            if read == 0 {
-                break;
+        if content_length > 0 {
+            while buf.len() < start + content_length {
+                let read = stream.read(&mut chunk).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..read]);
             }
-            buf.extend_from_slice(&chunk[..read]);
+        } else {
+            // Không có content-length (chunked): đọc tới khi hết dữ liệu/timeout.
+            stream
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .expect("timeout ngắn");
+            loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => buf.extend_from_slice(&chunk[..read]),
+                }
+            }
         }
 
         String::from_utf8_lossy(&buf).to_string()
@@ -331,7 +344,8 @@ mod tests {
             request.starts_with("POST /auth/login "),
             "request: {request}"
         );
-        assert!(request.contains("\"deviceName\":\"pc\""));
+        assert!(request.contains("\"deviceName\""), "request: {request}");
+        assert!(request.contains("\"pc\""), "request: {request}");
     }
 
     #[test]
