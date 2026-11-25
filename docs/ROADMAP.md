@@ -31,14 +31,14 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 5 | **M4** — Search + backlinks | 🟢 | FTS5 bỏ dấu, snippet, backlinks, link mồ côi, palette tìm trong nội dung; `docs/M4.md` | `[[...]]` chưa click được trong editor; chưa tạo note từ link mồ côi |
 | 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45594881132](https://github.com/phamminhtienluidev/coopnote/actions/runs/45594881132)): 70/70 test ubuntu+macOS, 69/69 Windows, clippy/fmt sạch; chaos **100× kill -9** → 12.164 commit, `git fsck --full --strict` sạch, cây sạch; commit 500 file **65 ms**; chặn ghi đè file sửa ngoài (ADR-018); tự phục hồi lock mồ côi (ADR-019); `docs/M5.md` | chỉ còn **bấm thử UI trên app thật** |
 | 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, **16/16 test** · client: Rust `ureq` + keyring + `AuthGate` UI, **5 test transport**; core **75/75** (ubuntu/macOS), 74/74 Windows; CI **7/7** ([45605688376](https://github.com/phamminhtienluidev/coopnote/actions/runs/45605688376)); `docs/M5.5.md` | ① provider email (B5) ② deploy + smoke test trên Workers thật ③ đo CPU Argon2id free tier ④ bấm thử UI với backend thật |
-| 8 | **M6a** — Team/invite/role | 🟡 server xong | `backend/migrations/0002_teams.sql` + 9 endpoint: tạo team (bắt buộc verify), mời theo **email** (B3), accept 1 lần, xoá/đổi role/chuyển owner, người ngoài → 404; **14 test** (tổng backend 30/30); `docs/M6a.md` | ① UI quản lý team + nhận lời mời ② giới hạn lời mời chờ/team ③ cron dọn invite hết hạn |
+| 8 | **M6a** — Team/invite/role | 🟡 gate đạt | server: 9 endpoint (tạo team phải verify, mời theo **email** B3, accept 1 lần, role, chuyển owner, người ngoài → 404) · UI: `TeamPanel` (tạo/mời/đổi role/chuyển owner/rời/nhận lời mời) · **30/30** test backend, core **75/75**; CI [45609470266](https://github.com/phamminhtienluidev/coopnote/actions/runs/45609470266) 7/7; `docs/M6a.md` | ① giới hạn lời mời chờ/team ② cron dọn invite ③ danh sách lời mời chờ ④ bấm thử UI (cần deploy) |
 | 9 | **M6b** — GitHub App + mint token | ⬜ | spec | toàn bộ |
 | 10 | **M6c** — Repo cá nhân | ⬜ | spec | toàn bộ |
 | 11 | **M7** — Conflict UI | ⬜ | — | toàn bộ |
 | 12 | **M8** — Ảnh & đính kèm | ⬜ | — | toàn bộ |
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
-**Tiến độ theo số mốc: 7/13.** Theo khối lượng ước tính: ~66%.
+**Tiến độ theo số mốc: 8/13.** Theo khối lượng ước tính: ~70%.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.
@@ -202,7 +202,7 @@ Không có plaintext secret trong DB/log + reset thu hồi được session.
 
 ---
 
-## M6a — Team: tạo / mời / join / role (Tuần 6–7) 🟡 **server xong 2026-11-25** (`docs/M6a.md`)
+## M6a — Team: tạo / mời / join / role (Tuần 6–7) 🟡 **gate đạt 2026-11-25** (`docs/M6a.md`)
 
 ### Test
 | Loại | Ca | Kỳ vọng |

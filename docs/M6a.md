@@ -1,6 +1,6 @@
 # M6a — Team / invite / role (báo cáo)
 
-Ngày: 2026-11-25 · Trạng thái: **server xong, UI quản lý team chưa làm**
+Ngày: 2026-11-25 · Trạng thái: **gate đạt (server + UI), còn 2 việc nhỏ**
 
 Quyết định **B3 đã chốt: lời mời bắt buộc đúng email được mời** (link rò rỉ không cho người lạ vào).
 
@@ -33,13 +33,25 @@ Quyết định **B3 đã chốt: lời mời bắt buộc đúng email được
 | PATCH | `/teams/:id/members/:uid` | owner |
 | POST | `/teams/:id/owner` | owner |
 
+## Đã làm — client (trong app)
+
+| Hạng mục | Chi tiết |
+|---|---|
+| Transport | `AuthApi`: `teams`, `create_team`, `team`, `invite_member`, `remove_member`, `set_member_role`, `transfer_owner`, `invite_preview`, `accept_invite` (thêm `DELETE`/`PATCH` vào client) |
+| Commands | `team_list`, `team_create`, `team_get`, `team_invite`, `team_member_remove`, `team_member_role`, `team_transfer_owner`, `invite_preview`, `invite_accept` |
+| UI | `TeamPanel` (nút **Team** trên status bar khi đã đăng nhập): danh sách team, tạo team, xem thành viên, mời theo email + vai trò, đổi role, chuyển owner (icon vương miện), xoá thành viên, rời team, dán mã lời mời → xem trước → tham gia |
+| B3 trong UI | nếu email đang đăng nhập khác email được mời, nút **Tham gia** bị khoá và hiện cảnh báo — không để user bấm rồi nhận 403 |
+| Quyền trong UI | chỉ owner thấy nút đổi role / chuyển owner / xoá; server vẫn kiểm tra lại (UI không phải lớp bảo mật) |
+
 ## Kiểm chứng
 
 | Bước | Kết quả |
 |---|---|
 | `npm run typecheck` | ✅ |
-| `npm test` | ✅ **30/30** (16 auth + **14 team**) |
-| Thời gian | ~4.8 s (Argon2id thật cho mỗi lần signup) |
+| `npm test` | ✅ **30/30** (16 auth + **14 team**), ~7 s trên CI |
+| `cargo test -p coopnote-core` | ✅ **75/75** ubuntu + macOS, 74/74 Windows |
+| FE typecheck + build | ✅ |
+| CI | [45609470266](https://github.com/phamminhtienluidev/coopnote/actions/runs/45609470266) — **7/7 xanh** |
 
 14 ca team: tạo team → owner; chưa verify → 403; tên rỗng → 400; mời + nhận đúng email; mã dùng
 1 lần; sai email → 403 và không vào team; xem trước `matches` đúng/sai; viewer không mời được;
@@ -50,9 +62,10 @@ owner tự rời → 400 `transfer_owner_first`; chuyển owner đúng; member k
 
 | # | Việc | Ghi chú |
 |---|---|---|
-| 1 | UI: danh sách team, tạo team, mời qua email, nhận lời mời (dán mã), danh sách thành viên + đổi role/xoá | cần trước khi coi M6a xong |
-| 2 | Server: giới hạn số lời mời đang chờ mỗi team (hiện chỉ rate limit theo IP 30/giờ) | nhỏ |
-| 3 | Server: dọn invite hết hạn (cron) | cùng cron với rate_limits ở M5.5 |
+| 1 | Server: giới hạn số lời mời đang chờ mỗi team (hiện chỉ rate limit theo IP 30/giờ) | nhỏ |
+| 2 | Server: dọn invite hết hạn (cron) | cùng cron với rate_limits ở M5.5 |
+| 3 | Danh sách lời mời đang chờ (owner chưa xem lại được đã mời ai) | thêm khi cần |
+| 4 | Bấm thử UI team trên app thật (cần backend deploy) | deploy |
 
 ## Ghi chú thiết kế
 
