@@ -387,8 +387,7 @@ pub fn git_status(state: State<'_, AppState>) -> Result<GitStatusDto> {
             untracked: 0,
             branch: None,
             head: None,
-            enclosing_repo: GitRepo::enclosing_repo(&root)
-                .map(|p| p.to_string_lossy().to_string()),
+            enclosing_repo: GitRepo::enclosing_repo(&root).map(|p| p.to_string_lossy().to_string()),
         });
     }
 
@@ -457,22 +456,14 @@ pub fn git_file_history(
 }
 
 #[tauri::command]
-pub fn git_file_at(
-    state: State<'_, AppState>,
-    path: String,
-    commit: String,
-) -> Result<String> {
+pub fn git_file_at(state: State<'_, AppState>, path: String, commit: String) -> Result<String> {
     let root = vault_root(&state)?;
     GitRepo::open(&root)?.file_at(&path, &commit)
 }
 
 /// Khôi phục 1 file về commit cũ — sau đó index phải cập nhật lại.
 #[tauri::command]
-pub fn git_restore(
-    state: State<'_, AppState>,
-    path: String,
-    commit: String,
-) -> Result<()> {
+pub fn git_restore(state: State<'_, AppState>, path: String, commit: String) -> Result<()> {
     let root = vault_root(&state)?;
     let repo = GitRepo::open(&root)?;
     repo.restore_file(&root, &path, &commit)?;

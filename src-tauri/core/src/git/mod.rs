@@ -124,7 +124,14 @@ impl GitRepo {
 
         let oid = self
             .repo
-            .commit(Some("HEAD"), &signature, &signature, message, &tree, &parents)
+            .commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                message,
+                &tree,
+                &parents,
+            )
             .map_err(git_err)?;
         Ok(Some(oid.to_string()))
     }
@@ -183,7 +190,8 @@ impl GitRepo {
 
     /// Nội dung file tại một commit (dùng cho preview trước khi khôi phục).
     pub fn file_at(&self, rel: &str, commit_id: &str) -> Result<String> {
-        let oid = Oid::from_str(commit_id).map_err(|_| AppError::NotFound(commit_id.to_string()))?;
+        let oid =
+            Oid::from_str(commit_id).map_err(|_| AppError::NotFound(commit_id.to_string()))?;
         let commit = self.repo.find_commit(oid).map_err(git_err)?;
         let tree = commit.tree().map_err(git_err)?;
         let entry = tree
@@ -273,7 +281,10 @@ mod tests {
         let repo = GitRepo::open_or_init(dir.path()).expect("init");
 
         assert_eq!(repo.status().expect("status").changed, 2);
-        let oid = repo.commit_all("lần đầu").expect("commit").expect("có commit");
+        let oid = repo
+            .commit_all("lần đầu")
+            .expect("commit")
+            .expect("có commit");
         assert_eq!(oid.len(), 40);
 
         let status = repo.status().expect("status 2");
@@ -305,11 +316,18 @@ mod tests {
         fs::write(dir.path().join("b.md"), "vẫn không đổi\n").expect("write b");
         repo.commit_all("v2").expect("commit 2").expect("có");
 
-        assert_eq!(repo.file_at("a.md", &first).expect("file_at"), "phiên bản 1\n");
+        assert_eq!(
+            repo.file_at("a.md", &first).expect("file_at"),
+            "phiên bản 1\n"
+        );
 
-        repo.restore_file(dir.path(), "a.md", &first).expect("restore");
+        repo.restore_file(dir.path(), "a.md", &first)
+            .expect("restore");
 
-        assert_eq!(fs::read_to_string(dir.path().join("a.md")).expect("read a"), "phiên bản 1\n");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("a.md")).expect("read a"),
+            "phiên bản 1\n"
+        );
         assert_eq!(
             fs::read_to_string(dir.path().join("b.md")).expect("read b"),
             "vẫn không đổi\n",
@@ -356,7 +374,9 @@ mod tests {
         let repo = GitRepo::open_or_init(dir.path()).expect("init");
         assert_eq!(repo.status().expect("status").changed, 2, "bỏ file .tmp");
 
-        repo.commit_all("chỉ file cần").expect("commit").expect("có");
+        repo.commit_all("chỉ file cần")
+            .expect("commit")
+            .expect("có");
 
         let tree = repo
             .repo
@@ -375,7 +395,9 @@ mod tests {
 
         for i in 1..=30 {
             fs::write(dir.path().join("a.md"), format!("{i}\n")).expect("write");
-            repo.commit_all(&format!("v{i}")).expect("commit").expect("có");
+            repo.commit_all(&format!("v{i}"))
+                .expect("commit")
+                .expect("có");
         }
 
         let objects = repo.integrity_check().expect("integrity");
@@ -391,7 +413,10 @@ mod tests {
         let inner = outer.path().join("notes-vault");
         fs::create_dir_all(&inner).expect("mkdir inner");
 
-        assert_eq!(GitRepo::enclosing_repo(&inner), Some(outer.path().to_path_buf()));
+        assert_eq!(
+            GitRepo::enclosing_repo(&inner),
+            Some(outer.path().to_path_buf())
+        );
         assert!(!GitRepo::is_repo(&inner));
     }
 }
