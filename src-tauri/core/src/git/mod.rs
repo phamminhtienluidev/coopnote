@@ -91,7 +91,7 @@ impl GitRepo {
         }
 
         if let Ok(head) = self.repo.head() {
-            summary.branch = head.shorthand().map(str::to_string);
+            summary.branch = head.shorthand().ok().map(str::to_string);
             summary.head = head.target().map(|oid| oid.to_string());
         }
 
