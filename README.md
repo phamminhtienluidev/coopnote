@@ -30,6 +30,8 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/M5.5.md](docs/M5.5.md) | Báo cáo M5.5: API auth trên Workers, Argon2id, refresh rotate, client keyring, 16+5 test |
 | [docs/M6a.md](docs/M6a.md) | Báo cáo M6a: team, invite theo email (B3), role, chuyển owner, 18 test |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Hướng dẫn deploy backend Workers + D1, smoke test, cron |
+| [docs/GITHUB-APP.md](docs/GITHUB-APP.md) | Tạo GitHub App (manifest flow) + quyền tối thiểu |
+| [docs/M8.md](docs/M8.md) | Báo cáo M8: lưu ảnh an toàn, dedupe SHA-1, nén, markdown portable |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

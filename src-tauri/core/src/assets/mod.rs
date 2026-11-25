@@ -93,7 +93,8 @@ fn detect_image(data: &[u8]) -> Option<&'static str> {
     if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
         return Some("gif");
     }
-    if data.len() > 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+    // WebP tối thiểu đúng 12 byte header: "RIFF" + size(4) + "WEBP".
+    if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
         return Some("webp");
     }
     None

@@ -8,6 +8,8 @@ node_modules/
 .env
 .env.local
 .dev.vars
+# Khoá GitHub App tạo bởi scripts/create-github-app.mjs
+.secrets/
 .wrangler/
 .npm-install.log
 
