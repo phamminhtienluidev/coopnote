@@ -8,6 +8,13 @@ export interface Env {
   /** Webhook JSON {to, subject, text} — provider email chốt ở B5. */
   EMAIL_WEBHOOK_URL?: string;
   EMAIL_WEBHOOK_TOKEN?: string;
+  /** GitHub App (M6b) — tạo bằng scripts/create-github-app.mjs */
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_APP_SLUG?: string;
+  GITHUB_WEBHOOK_SECRET?: string;
+  /** Deep link quay về app sau khi cài GitHub App. */
+  APP_DEEP_LINK?: string;
 }
 
 export interface Vars {

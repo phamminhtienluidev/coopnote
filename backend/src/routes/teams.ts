@@ -26,7 +26,10 @@ interface TeamRow {
 }
 
 const teams = new Hono<AppEnv>();
-teams.use("*", requireAuth);
+// Chỉ áp requireAuth cho route của router này — KHÔNG dùng "*" vì router được
+// mount ở "/" và sẽ chặn nhầm /github/webhook, /github/setup của router khác.
+teams.use("/teams/*", requireAuth);
+teams.use("/invites/*", requireAuth);
 
 function tooMany(c: Context<AppEnv>) {
   c.header("retry-after", "3600");

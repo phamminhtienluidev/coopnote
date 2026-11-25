@@ -47,7 +47,9 @@ const manifest = {
     contents: "write",
     administration: "write",
   },
-  default_events: ["installation", "installation_repositories"],
+  // `installation` / `installation_repositories` KHÔNG khai ở đây: GitHub luôn tự
+  // gửi 2 event đó cho webhook của App, khai vào manifest sẽ bị từ chối.
+  default_events: [],
 };
 
 if (has("print-manifest")) {

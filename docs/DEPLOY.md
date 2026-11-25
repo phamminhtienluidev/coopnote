@@ -45,6 +45,16 @@ npx wrangler secret put AUTH_SECRET
 
 `AUTH_SECRET` bắt buộc: thiếu nó mọi access token sẽ không verify được (mọi request 401).
 
+Nếu đã làm M6b (GitHub App), set thêm 4 secret — giá trị lấy từ `.secrets/github-app.json`
+và `.secrets/github-app.pem` (xem `docs/GITHUB-APP.md`):
+
+```bash
+npx wrangler secret put GITHUB_APP_ID            # ví dụ 5920848
+npx wrangler secret put GITHUB_APP_PRIVATE_KEY   # toàn bộ nội dung github-app.pem
+npx wrangler secret put GITHUB_WEBHOOK_SECRET    # webhookSecret trong github-app.json
+npx wrangler secret put GITHUB_APP_SLUG          # coopnote-app
+```
+
 ## 4. Chọn chế độ email
 
 Backend có 2 chế độ, điều khiển bằng biến `ENVIRONMENT` trong `wrangler.toml`:

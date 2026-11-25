@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -82,6 +83,12 @@ function applyMigrations(db: DatabaseSync): void {
   }
 }
 
+const { privateKey: TEST_APP_KEY } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
+
 export function createEnv(): Env {
   const db = new DatabaseSync(":memory:");
   applyMigrations(db);
@@ -91,6 +98,11 @@ export function createEnv(): Env {
     ENVIRONMENT: "test",
     ACCESS_TTL_SECONDS: "900",
     REFRESH_TTL_SECONDS: "2592000",
+    GITHUB_APP_ID: "5920848",
+    GITHUB_APP_PRIVATE_KEY: TEST_APP_KEY,
+    GITHUB_APP_SLUG: "coopnote-app",
+    GITHUB_WEBHOOK_SECRET: "test-webhook-secret",
+    APP_DEEP_LINK: "coopnote://github/ok",
   };
 }
 
@@ -99,6 +111,8 @@ export const env = createEnv();
 export async function resetDb(): Promise<void> {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM dev_emails"),
+    env.DB.prepare("DELETE FROM repos"),
+    env.DB.prepare("DELETE FROM github_installations"),
     env.DB.prepare("DELETE FROM invites"),
     env.DB.prepare("DELETE FROM memberships"),
     env.DB.prepare("DELETE FROM teams"),

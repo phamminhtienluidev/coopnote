@@ -4,6 +4,7 @@ import { scheduled } from "./jobs/prune";
 import auth from "./routes/auth";
 import me from "./routes/me";
 import teams from "./routes/teams";
+import github from "./routes/github";
 
 export const app = new Hono<AppEnv>();
 
@@ -12,6 +13,7 @@ app.get("/healthz", (c) => c.json({ ok: true, service: "coopnote-api" }));
 app.route("/auth", auth);
 app.route("/", me);
 app.route("/", teams);
+app.route("/", github);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 

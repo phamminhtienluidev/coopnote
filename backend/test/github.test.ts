@@ -1,0 +1,267 @@
+import { createHmac } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signInstallState } from "../src/lib/github";
+import { call, env, resetDb } from "./harness";
+
+const PASSWORD = "mat-khau-du-dai-123";
+
+async function post(path: string, body: unknown, token?: string): Promise<Response> {
+  return call(path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function get(path: string, token?: string): Promise<Response> {
+  return call(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+}
+
+async function tokenFromMail(to: string, subjectLike: string): Promise<string> {
+  const row = await env.DB.prepare(
+    `SELECT body FROM dev_emails WHERE to_email = ? AND subject LIKE ? ORDER BY created_at DESC LIMIT 1`,
+  )
+    .bind(to, subjectLike)
+    .first<{ body: string }>();
+  const match = row?.body.match(/:\s*([A-Za-z0-9_-]{16,})/);
+  if (!match?.[1]) throw new Error(`không có token ${subjectLike} cho ${to}`);
+  return match[1];
+}
+
+interface Session {
+  access: string;
+  userId: string;
+  email: string;
+}
+
+async function signup(email: string): Promise<Session> {
+  await post("/auth/register", { email, password: PASSWORD });
+  const token = await tokenFromMail(email, "Xác nhận email%");
+  await post("/auth/verify", { token });
+  const res = await post("/auth/login", { email, password: PASSWORD });
+  const body = (await res.json()) as { accessToken: string; user: { id: string; email: string } };
+  return { access: body.accessToken, userId: body.user.id, email: body.user.email };
+}
+
+async function createTeam(owner: Session): Promise<string> {
+  const res = await post("/teams", { name: "Nhóm Test" }, owner.access);
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
+async function addMember(teamId: string, owner: Session, email: string, role: "editor" | "viewer") {
+  await post(`/teams/${teamId}/invites`, { email, role }, owner.access);
+  const token = await tokenFromMail(email, "Lời mời%");
+  const member = await signup(email);
+  await post(`/invites/${token}/accept`, {}, member.access);
+  return member;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function stubGithub(handler: (url: string, init: RequestInit | undefined) => Response) {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    return handler(String(input), init);
+  }));
+}
+
+beforeEach(async () => {
+  await resetDb();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("GitHub App — luồng cài", () => {
+  it("owner nhận link cài; editor bị chặn", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+
+    const res = await get(`/github/install-url?teamId=${teamId}`, owner.access);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { url: string };
+    expect(body.url).toContain("https://github.com/apps/coopnote-app/installations/new");
+    expect(body.url).toContain("state=");
+
+    const editor = await addMember(teamId, owner, "editor@example.com", "editor");
+    expect((await get(`/github/install-url?teamId=${teamId}`, editor.access)).status).toBe(403);
+  });
+
+  it("setup với state hợp lệ lưu installation vào đúng team", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    const state = await signInstallState(env.AUTH_SECRET, teamId);
+
+    stubGithub((url) => {
+      if (url.endsWith("/app/installations/123")) {
+        return jsonResponse({ id: 123, account: { login: "phamminhtienluidev", type: "User" }, repository_selection: "all" });
+      }
+      return jsonResponse({ message: "not found" }, 404);
+    });
+
+    const res = await call(`/github/setup?installation_id=123&state=${encodeURIComponent(state)}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("coopnote://github/ok");
+
+    const row = await env.DB.prepare(
+      "SELECT installation_id, account_login, team_id FROM github_installations",
+    ).first<{ installation_id: string; account_login: string; team_id: string }>();
+    expect(row?.installation_id).toBe("123");
+    expect(row?.account_login).toBe("phamminhtienluidev");
+    expect(row?.team_id).toBe(teamId);
+  });
+
+  it("setup với state sai/hết hạn bị từ chối, không gọi GitHub", async () => {
+    stubGithub(() => jsonResponse({}, 500));
+    const res = await call("/github/setup?installation_id=123&state=gia-mao");
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("GitHub App — tạo repo và mint token", () => {
+  async function connectInstallation(teamId: string) {
+    await env.DB.prepare(
+      `INSERT INTO github_installations (installation_id, account_login, account_type, team_id, created_at)
+       VALUES ('123', 'phamminhtienluidev', 'User', ?, 1700000000)`,
+    )
+      .bind(teamId)
+      .run();
+  }
+
+  it("chưa kết nối GitHub → không tạo được repo", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+
+    const res = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("github_not_connected");
+  });
+
+  it("owner tạo repo private; tạo lần 2 bị 409", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId);
+
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_test", expires_at: "2026-11-25T13:00:00Z" });
+      }
+      if (url.endsWith("/user/repos")) {
+        return jsonResponse({
+          full_name: "phamminhtienluidev/coopnote-nhom-test-ab12cd",
+          default_branch: "main",
+          private: true,
+          clone_url: "https://github.com/phamminhtienluidev/x.git",
+          html_url: "https://github.com/phamminhtienluidev/x",
+        }, 201);
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
+    const created = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as { repo: { fullName: string } };
+    expect(createdBody.repo.fullName).toContain("coopnote-nhom-test");
+
+    const row = await env.DB.prepare("SELECT full_name, team_id FROM repos").first<{
+      full_name: string;
+      team_id: string;
+    }>();
+    expect(row?.team_id).toBe(teamId);
+
+    const again = await post(`/teams/${teamId}/repo`, {}, owner.access);
+    expect(again.status).toBe(409);
+  });
+
+  it("editor không tạo được repo", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId);
+    const editor = await addMember(teamId, owner, "editor@example.com", "editor");
+
+    const res = await post(`/teams/${teamId}/repo`, {}, editor.access);
+    expect(res.status).toBe(403);
+  });
+
+  it("mint token: member được, người ngoài 404, và chỉ xin đúng 1 repo", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await connectInstallation(teamId);
+
+    await env.DB.prepare(
+      `INSERT INTO repos (id, team_id, installation_id, full_name, default_branch, created_at)
+       VALUES ('repo1', ?, '123', 'phamminhtienluidev/ghi-chu', 'main', 1700000000)`,
+    )
+      .bind(teamId)
+      .run();
+
+    const captured: { body?: { repositories?: string[] } } = {};
+    stubGithub((url, init) => {
+      if (url.endsWith("/access_tokens")) {
+        captured.body = JSON.parse(String(init?.body ?? "{}")) as { repositories?: string[] };
+        return jsonResponse({ token: "ghs_scoped", expires_at: "2026-11-25T13:00:00Z" });
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
+    const ok = await post("/repos/repo1/token", {}, owner.access);
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { token: string; repo: { fullName: string } };
+    expect(body.token).toBe("ghs_scoped");
+    expect(body.repo.fullName).toBe("phamminhtienluidev/ghi-chu");
+    expect(captured.body?.repositories).toEqual(["ghi-chu"]);
+
+    const stranger = await signup("ngoai@example.com");
+    expect((await post("/repos/repo1/token", {}, stranger.access)).status).toBe(404);
+  });
+});
+
+describe("GitHub App — webhook", () => {
+  function sign(raw: string): string {
+    return `sha256=${createHmac("sha256", "test-webhook-secret").update(raw).digest("hex")}`;
+  }
+
+  it("chữ ký sai → 401, không đụng dữ liệu", async () => {
+    const res = await call("/github/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-github-event": "installation", "x-hub-signature-256": "sha256=deadbeef" },
+      body: JSON.stringify({ action: "deleted", installation: { id: 123 } }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("installation.deleted → đánh dấu installation + repo mất kết nối", async () => {
+    const owner = await signup("owner@example.com");
+    const teamId = await createTeam(owner);
+    await env.DB.prepare(
+      `INSERT INTO github_installations (installation_id, account_login, account_type, team_id, created_at)
+       VALUES ('123', 'x', 'User', ?, 1700000000)`,
+    ).bind(teamId).run();
+    await env.DB.prepare(
+      `INSERT INTO repos (id, team_id, installation_id, full_name, default_branch, created_at)
+       VALUES ('repo1', ?, '123', 'x/y', 'main', 1700000000)`,
+    ).bind(teamId).run();
+
+    const raw = JSON.stringify({ action: "deleted", installation: { id: 123 } });
+    const res = await call("/github/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-github-event": "installation", "x-hub-signature-256": sign(raw) },
+      body: raw,
+    });
+    expect(res.status).toBe(202);
+
+    const inst = await env.DB.prepare("SELECT removed_at FROM github_installations").first<{ removed_at: number | null }>();
+    expect(inst?.removed_at).not.toBeNull();
+    const repo = await env.DB.prepare("SELECT disconnected_at FROM repos").first<{ disconnected_at: number | null }>();
+    expect(repo?.disconnected_at).not.toBeNull();
+  });
+});

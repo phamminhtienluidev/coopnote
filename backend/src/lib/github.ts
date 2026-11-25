@@ -1,0 +1,210 @@
+import { SignJWT, importPKCS8, jwtVerify } from "jose";
+import { nowSec, type Env } from "../env";
+
+/**
+ * GitHub App client (M6b).
+ *
+ * - JWT RS256 ký bằng private key của App (chỉ nằm ở Worker Secret).
+ * - Installation token: ≤ 1 giờ, chỉ repo được chỉ định, không lưu DB.
+ * - Webhook: xác thực `X-Hub-Signature-256` trước khi xử lý.
+ */
+
+const API = "https://api.github.com";
+const UA = "coopnote-backend";
+
+export interface Installation {
+  id: number;
+  account: { login: string; type: string };
+  repository_selection: string;
+}
+
+export interface MintedToken {
+  token: string;
+  expires_at: string;
+}
+
+export interface CreatedRepo {
+  full_name: string;
+  default_branch: string;
+  private: boolean;
+  clone_url: string;
+  html_url: string;
+}
+
+interface KeyCache {
+  pem: string;
+  key: CryptoKey;
+}
+
+let keyCache: KeyCache | null = null;
+
+async function appJwt(env: Env): Promise<string> {
+  const appId = env.GITHUB_APP_ID;
+  const pem = env.GITHUB_APP_PRIVATE_KEY;
+  if (!appId || !pem) {
+    throw new Error("GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY chưa cấu hình");
+  }
+  if (!keyCache || keyCache.pem !== pem) {
+    const key = await importPKCS8(pem, "RS256");
+    keyCache = { pem, key };
+  }
+
+  const now = nowSec();
+  return new SignJWT({})
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuedAt(now - 60)
+    .setExpirationTime(now + 540) // GitHub cho tối đa 10 phút
+    .setIssuer(appId)
+    .sign(keyCache.key);
+}
+
+async function githubFetch<T>(
+  path: string,
+  init: { method?: string; body?: unknown; token: string; accept?: string },
+): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      accept: init.accept ?? "application/vnd.github+json",
+      authorization: `Bearer ${init.token}`,
+      "user-agent": UA,
+      "x-github-api-version": "2022-11-28",
+      ...(init.body ? { "content-type": "application/json" } : {}),
+    },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`github ${init.method ?? "GET"} ${path} -> ${response.status}: ${text.slice(0, 200)}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function getInstallation(env: Env, installationId: string): Promise<Installation> {
+  return githubFetch<Installation>(`/app/installations/${installationId}`, {
+    token: await appJwt(env),
+  });
+}
+
+export async function listInstallations(env: Env): Promise<Installation[]> {
+  return githubFetch<Installation[]>("/app/installations", { token: await appJwt(env) });
+}
+
+/** Mint token cho đúng 1 repo (không cấp quyền cho repo khác). */
+export async function mintRepoToken(
+  env: Env,
+  installationId: string,
+  repoName: string,
+): Promise<MintedToken> {
+  return githubFetch<MintedToken>(`/app/installations/${installationId}/access_tokens`, {
+    method: "POST",
+    token: await appJwt(env),
+    body: {
+      repositories: [repoName],
+      permissions: { contents: "write", metadata: "read" },
+    },
+  });
+}
+
+/** Tạo repo private trong account/org nơi App được install. */
+export async function createRepo(
+  env: Env,
+  installationId: string,
+  account: { login: string; type: string },
+  name: string,
+  description: string,
+): Promise<CreatedRepo> {
+  const { token } = await githubFetch<MintedToken>(
+    `/app/installations/${installationId}/access_tokens`,
+    {
+      method: "POST",
+      token: await appJwt(env),
+      body: {
+        permissions: { administration: "write", contents: "write", metadata: "read" },
+      },
+    },
+  );
+
+  const path = account.type === "Organization" ? `/orgs/${account.login}/repos` : "/user/repos";
+  return githubFetch<CreatedRepo>(path, {
+    method: "POST",
+    token,
+    body: {
+      name,
+      description,
+      private: true,
+      auto_init: false,
+      has_issues: false,
+      has_wiki: false,
+      has_projects: false,
+    },
+  });
+}
+
+/** Ký state cho luồng install (10 phút) — chống gắn installation lạ vào team. */
+export async function signInstallState(secret: string, teamId: string): Promise<string> {
+  const now = nowSec();
+  return new SignJWT({ team: teamId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt(now)
+    .setExpirationTime(now + 600)
+    .setAudience("github-install")
+    .sign(new TextEncoder().encode(secret));
+}
+
+export async function verifyInstallState(secret: string, token: string): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
+      algorithms: ["HS256"],
+      audience: "github-install",
+    });
+    return typeof payload["team"] === "string" ? payload["team"] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** So sánh HMAC theo thời gian hằng. */
+export function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function hmacSha256Hex(secret: string, body: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function verifyWebhookSignature(
+  secret: string,
+  body: string,
+  header: string | null,
+): Promise<boolean> {
+  if (!header?.startsWith("sha256=")) return false;
+  const expected = await hmacSha256Hex(secret, body);
+  return safeEqual(expected, header.slice("sha256=".length));
+}
+
+/** Tên repo từ tên team: bỏ dấu, chỉ ASCII, thêm hậu tố ngẫu nhiên. */
+export function repoNameFrom(teamName: string): string {
+  const base = teamName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  const suffix = Math.random().toString(36).slice(2, 8);
+  return `coopnote-${base || "team"}-${suffix}`;
+}
