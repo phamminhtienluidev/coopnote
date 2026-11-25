@@ -9,6 +9,7 @@ import { TableView } from "@/features/table/TableView";
 import { KanbanView } from "@/features/kanban/KanbanView";
 import { HistoryPanel } from "@/features/git/HistoryPanel";
 import { AuthGate } from "@/features/auth/AuthGate";
+import { TeamPanel } from "@/features/team/TeamPanel";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
 import { pickVaultDirectory } from "@/lib/dialog";
 import type {
@@ -62,6 +63,7 @@ export function App() {
   const searchTimer = useRef<number | undefined>(undefined);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [auth, setAuth] = useState<AuthState | null>(null);
+  const [teamsOpen, setTeamsOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const timer = useRef<number | undefined>(undefined);
@@ -610,6 +612,7 @@ export function App() {
           onEnableHistory={() => void enableHistory()}
           onCommit={() => void commitNow()}
           onOpenHistory={() => setHistoryOpen(true)}
+          onOpenTeams={() => setTeamsOpen(true)}
           auth={auth}
           onLogout={() => {
             void (async () => {
@@ -622,6 +625,8 @@ export function App() {
           }}
         />
       </div>
+
+      <TeamPanel open={teamsOpen} auth={auth} onClose={() => setTeamsOpen(false)} />
 
       <HistoryPanel
         open={historyOpen}

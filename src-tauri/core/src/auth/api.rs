@@ -50,6 +50,57 @@ struct DevicesResult {
     devices: Vec<DeviceInfo>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamSummary {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub role: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamMember {
+    pub user_id: String,
+    pub email: String,
+    pub display_name: Option<String>,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamDetail {
+    pub id: String,
+    pub name: String,
+    pub owner_id: String,
+    pub role: String,
+    pub created_at: i64,
+    pub members: Vec<TeamMember>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct TeamsResult {
+    teams: Vec<TeamSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitePreview {
+    pub team_name: String,
+    pub role: String,
+    pub email: String,
+    pub matches: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptInviteResult {
+    pub team_id: String,
+    pub role: String,
+}
+
 /// Đọc địa chỉ backend từ biến môi trường. Trả `None` → app chạy local (chưa cấu hình server).
 pub fn configured_base_url() -> Option<String> {
     let raw = std::env::var("COOPNOTE_API_URL").ok()?;
@@ -176,6 +227,87 @@ impl AuthApi {
         Ok(parsed.devices)
     }
 
+    // --- Team (M6a) ---
+
+    pub fn teams(&self, access: &str) -> Result<Vec<TeamSummary>> {
+        let (status, text) = self.get("/teams", Some(access))?;
+        let parsed: TeamsResult = parse(status, &text)?;
+        Ok(parsed.teams)
+    }
+
+    pub fn create_team(&self, access: &str, name: &str) -> Result<TeamSummary> {
+        let (status, text) =
+            self.post("/teams", &serde_json::json!({ "name": name }), Some(access))?;
+        parse(status, &text)
+    }
+
+    pub fn team(&self, access: &str, team_id: &str) -> Result<TeamDetail> {
+        let (status, text) = self.get(&format!("/teams/{team_id}"), Some(access))?;
+        parse(status, &text)
+    }
+
+    pub fn invite_member(
+        &self,
+        access: &str,
+        team_id: &str,
+        email: &str,
+        role: &str,
+    ) -> Result<()> {
+        let (status, text) = self.post(
+            &format!("/teams/{team_id}/invites"),
+            &serde_json::json!({ "email": email, "role": role }),
+            Some(access),
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn remove_member(&self, access: &str, team_id: &str, user_id: &str) -> Result<()> {
+        let (status, text) = self.delete(&format!("/teams/{team_id}/members/{user_id}"), access)?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn set_member_role(
+        &self,
+        access: &str,
+        team_id: &str,
+        user_id: &str,
+        role: &str,
+    ) -> Result<()> {
+        let (status, text) = self.patch(
+            &format!("/teams/{team_id}/members/{user_id}"),
+            &serde_json::json!({ "role": role }),
+            access,
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn transfer_owner(&self, access: &str, team_id: &str, user_id: &str) -> Result<()> {
+        let (status, text) = self.post(
+            &format!("/teams/{team_id}/owner"),
+            &serde_json::json!({ "userId": user_id }),
+            Some(access),
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    pub fn invite_preview(&self, access: &str, token: &str) -> Result<InvitePreview> {
+        let (status, text) = self.get(&format!("/invites/{token}"), Some(access))?;
+        parse(status, &text)
+    }
+
+    pub fn accept_invite(&self, access: &str, token: &str) -> Result<AcceptInviteResult> {
+        let (status, text) = self.post(
+            &format!("/invites/{token}/accept"),
+            &serde_json::json!({}),
+            Some(access),
+        )?;
+        parse(status, &text)
+    }
+
     fn url(&self, path: &str) -> String {
         format!("{}{}", self.base_url, path)
     }
@@ -203,6 +335,25 @@ impl AuthApi {
             request = request.header("authorization", format!("Bearer {token}"));
         }
         let response = request.call().map_err(network_error)?;
+        read(response)
+    }
+
+    fn delete(&self, path: &str, access: &str) -> Result<(u16, String)> {
+        let request = self
+            .agent
+            .delete(self.url(path))
+            .header("authorization", format!("Bearer {access}"));
+        let response = request.call().map_err(network_error)?;
+        read(response)
+    }
+
+    fn patch(&self, path: &str, body: &serde_json::Value, access: &str) -> Result<(u16, String)> {
+        let request = self
+            .agent
+            .patch(self.url(path))
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {access}"));
+        let response = request.send_json(body).map_err(network_error)?;
         read(response)
     }
 }

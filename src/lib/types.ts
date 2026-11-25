@@ -76,6 +76,39 @@ export interface AuthDevice {
   current: boolean;
 }
 
+export type TeamRole = "owner" | "editor" | "viewer";
+
+export interface TeamSummary {
+  id: string;
+  name: string;
+  ownerId: string;
+  role: TeamRole;
+  createdAt: number;
+}
+
+export interface TeamMember {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  role: TeamRole;
+}
+
+export interface TeamDetail extends TeamSummary {
+  members: TeamMember[];
+}
+
+export interface InvitePreview {
+  teamName: string;
+  role: TeamRole;
+  email: string;
+  matches: boolean;
+}
+
+export interface AcceptInviteResult {
+  teamId: string;
+  role: TeamRole;
+}
+
 export interface GitStatus {
   isRepo: boolean;
   changed: number;

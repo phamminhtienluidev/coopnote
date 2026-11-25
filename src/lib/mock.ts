@@ -1,5 +1,9 @@
 import type {
+  AcceptInviteResult,
   AuthDevice,
+  InvitePreview,
+  TeamDetail,
+  TeamSummary,
   AuthState,
   Backlink,
   CommitInfo,
@@ -309,3 +313,49 @@ export function mockAuthState(): AuthState {
 export function mockAuthDevices(): AuthDevice[] {
   return [];
 }
+// --- Team giả lập cho browser dev ---
+const MOCK_TEAMS: TeamSummary[] = [
+  {
+    id: "team-demo",
+    name: "Nhóm demo",
+    ownerId: "u-demo",
+    role: "owner",
+    createdAt: Math.floor(Date.now() / 1000),
+  },
+];
+
+export function mockTeams(): TeamSummary[] {
+  return MOCK_TEAMS;
+}
+
+export function mockTeamCreate(name: string): TeamSummary {
+  const team: TeamSummary = {
+    id: `team-${Date.now()}`,
+    name,
+    ownerId: "u-demo",
+    role: "owner",
+    createdAt: Math.floor(Date.now() / 1000),
+  };
+  MOCK_TEAMS.push(team);
+  return team;
+}
+
+export function mockTeamDetail(teamId: string): TeamDetail {
+  const team = MOCK_TEAMS.find((t) => t.id === teamId) ?? MOCK_TEAMS[0]!;
+  return {
+    ...team,
+    members: [
+      { userId: "u-demo", email: "demo@coopnote.app", displayName: "Bạn", role: "owner" },
+      { userId: "u-2", email: "an@example.com", displayName: "An", role: "editor" },
+    ],
+  };
+}
+
+export const mockInvitePreview: InvitePreview = {
+  teamName: "Nhóm demo",
+  role: "editor",
+  email: "demo@coopnote.app",
+  matches: true,
+};
+
+export const mockAcceptInvite: AcceptInviteResult = { teamId: "team-demo", role: "editor" };

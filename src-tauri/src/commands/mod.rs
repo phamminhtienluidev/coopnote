@@ -1,6 +1,8 @@
 use crate::state::AppState;
 use coopnote_core::auth;
-use coopnote_core::auth::api::{AuthUser, DeviceInfo};
+use coopnote_core::auth::api::{
+    AcceptInviteResult, AuthUser, DeviceInfo, InvitePreview, TeamDetail, TeamSummary,
+};
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
 use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
@@ -517,6 +519,96 @@ pub fn auth_me(state: State<'_, AppState>) -> Result<AuthStateDto> {
     restore_session(&state)?;
     let auth = lock_auth(&state)?;
     Ok(auth_dto(&auth))
+}
+
+fn api_and_access(state: &AppState) -> Result<(coopnote_core::auth::api::AuthApi, String)> {
+    restore_session(state)?;
+    let auth = state
+        .auth
+        .lock()
+        .map_err(|_| AppError::Unsupported("auth state bị poison".into()))?;
+    let api = require_api(&auth)?;
+    let access = auth
+        .access
+        .clone()
+        .ok_or_else(|| AppError::Auth("unauthorized".into()))?;
+    Ok((api, access))
+}
+
+// ---------------------------------------------------------------------------
+// M6a — Team / invite / role (server kiểm tra quyền; client chỉ hiển thị)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn team_list(state: State<'_, AppState>) -> Result<Vec<TeamSummary>> {
+    let (api, access) = api_and_access(&state)?;
+    api.teams(&access)
+}
+
+#[tauri::command]
+pub fn team_create(state: State<'_, AppState>, name: String) -> Result<TeamSummary> {
+    let (api, access) = api_and_access(&state)?;
+    api.create_team(&access, &name)
+}
+
+#[tauri::command]
+pub fn team_get(state: State<'_, AppState>, team_id: String) -> Result<TeamDetail> {
+    let (api, access) = api_and_access(&state)?;
+    api.team(&access, &team_id)
+}
+
+#[tauri::command]
+pub fn team_invite(
+    state: State<'_, AppState>,
+    team_id: String,
+    email: String,
+    role: String,
+) -> Result<()> {
+    let (api, access) = api_and_access(&state)?;
+    api.invite_member(&access, &team_id, &email, &role)
+}
+
+#[tauri::command]
+pub fn team_member_remove(
+    state: State<'_, AppState>,
+    team_id: String,
+    user_id: String,
+) -> Result<()> {
+    let (api, access) = api_and_access(&state)?;
+    api.remove_member(&access, &team_id, &user_id)
+}
+
+#[tauri::command]
+pub fn team_member_role(
+    state: State<'_, AppState>,
+    team_id: String,
+    user_id: String,
+    role: String,
+) -> Result<()> {
+    let (api, access) = api_and_access(&state)?;
+    api.set_member_role(&access, &team_id, &user_id, &role)
+}
+
+#[tauri::command]
+pub fn team_transfer_owner(
+    state: State<'_, AppState>,
+    team_id: String,
+    user_id: String,
+) -> Result<()> {
+    let (api, access) = api_and_access(&state)?;
+    api.transfer_owner(&access, &team_id, &user_id)
+}
+
+#[tauri::command]
+pub fn invite_preview(state: State<'_, AppState>, token: String) -> Result<InvitePreview> {
+    let (api, access) = api_and_access(&state)?;
+    api.invite_preview(&access, &token)
+}
+
+#[tauri::command]
+pub fn invite_accept(state: State<'_, AppState>, token: String) -> Result<AcceptInviteResult> {
+    let (api, access) = api_and_access(&state)?;
+    api.accept_invite(&access, &token)
 }
 
 #[tauri::command]

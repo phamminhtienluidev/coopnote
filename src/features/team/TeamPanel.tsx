@@ -1,0 +1,417 @@
+import { useCallback, useEffect, useState } from "react";
+import { Crown, Loader2, Mail, Trash2, UserMinus, Users, X } from "lucide-react";
+import { ipc } from "@/lib/ipc";
+import { errInfo } from "@/lib/errors";
+import type { AuthState, InvitePreview, TeamDetail, TeamRole, TeamSummary } from "@/lib/types";
+
+interface Props {
+  open: boolean;
+  auth: AuthState | null;
+  onClose: () => void;
+}
+
+export function TeamPanel({ open, auth, onClose }: Props) {
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [selected, setSelected] = useState<TeamDetail | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [newName, setNewName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<TeamRole>("editor");
+  const [inviteToken, setInviteToken] = useState("");
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+
+  const loadTeams = useCallback(async () => {
+    setTeams(await ipc.teamList());
+  }, []);
+
+  const loadDetail = useCallback(async (teamId: string) => {
+    setSelected(await ipc.teamGet(teamId));
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setNotice(null);
+    void (async () => {
+      try {
+        await loadTeams();
+      } catch (err) {
+        setError(errInfo(err).message);
+      }
+    })();
+  }, [open, loadTeams]);
+
+  useEffect(() => {
+    if (open) return;
+    setSelected(null);
+    setPreview(null);
+    setInviteToken("");
+  }, [open]);
+
+  if (!open) return null;
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(errInfo(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const self = selected?.members.find((m) => m.email === auth?.user?.email);
+  const isOwner = self?.role === "owner" || selected?.role === "owner";
+
+  return (
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="palette history-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Team"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      >
+        <header className="flex items-center gap-2 border-b px-3 py-2">
+          <Users size={14} aria-hidden="true" />
+          <span className="text-[13px] font-medium">Team</span>
+          <button
+            type="button"
+            className="btn ml-auto"
+            data-size="icon"
+            onClick={onClose}
+            aria-label="Đóng"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </header>
+
+        {error ? (
+          <div className="callout m-3" data-tone="danger" role="alert">
+            <span>{error}</span>
+          </div>
+        ) : null}
+        {notice ? (
+          <div className="callout m-3" data-tone="info" role="status">
+            <span>{notice}</span>
+          </div>
+        ) : null}
+
+        <div className="history-body">
+          <div className="history-list">
+            {teams.length === 0 ? (
+              <p className="p-3 text-[12px]" style={{ color: "var(--muted-fg)" }}>
+                Chưa có team nào.
+              </p>
+            ) : (
+              teams.map((team) => (
+                <button
+                  key={team.id}
+                  type="button"
+                  className="history-item"
+                  aria-current={selected?.id === team.id ? "true" : undefined}
+                  onClick={() =>
+                    void run(async () => {
+                      await loadDetail(team.id);
+                      setPreview(null);
+                      setInviteToken("");
+                    })
+                  }
+                >
+                  <span className="truncate">{team.name}</span>
+                  <span className="font-mono text-[10px]" style={{ color: "var(--muted-fg)" }}>
+                    {team.role}
+                  </span>
+                </button>
+              ))
+            )}
+
+            <div className="mt-2 space-y-1 border-t px-1 pt-2">
+              <input
+                className="w-full"
+                style={{
+                  height: 28,
+                  padding: "0 8px",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--r-sm)",
+                  background: "var(--bg)",
+                  color: "var(--fg)",
+                  fontSize: 12,
+                }}
+                placeholder="Tên team mới"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn w-full"
+                style={{ height: 28, fontSize: 12 }}
+                disabled={busy || newName.trim().length === 0}
+                onClick={() =>
+                  void run(async () => {
+                    const team = await ipc.teamCreate(newName.trim());
+                    setNewName("");
+                    await loadTeams();
+                    await loadDetail(team.id);
+                    setNotice(`Đã tạo team "${team.name}".`);
+                  })
+                }
+              >
+                Tạo team
+              </button>
+            </div>
+          </div>
+
+          <div className="history-preview">
+            {selected ? (
+              <div className="flex min-h-0 flex-col gap-2 p-3">
+                <div className="flex items-center gap-2">
+                  <h2 style={{ fontSize: 14, fontWeight: 600 }}>{selected.name}</h2>
+                  <span className="font-mono text-[10px]" style={{ color: "var(--muted-fg)" }}>
+                    bạn là {selected.role}
+                  </span>
+                </div>
+
+                <ul className="space-y-1">
+                  {selected.members.map((member) => (
+                    <li
+                      key={member.userId}
+                      className="flex items-center gap-2"
+                      style={{ fontSize: 12 }}
+                    >
+                      <span className="truncate" style={{ flex: 1 }}>
+                        {member.displayName ?? member.email}
+                        {member.email === auth?.user?.email ? " (bạn)" : ""}
+                      </span>
+                      {isOwner && member.role !== "owner" ? (
+                        <select
+                          value={member.role}
+                          disabled={busy}
+                          aria-label={`Vai trò của ${member.email}`}
+                          onChange={(e) =>
+                            void run(async () => {
+                              await ipc.teamMemberRole(
+                                selected.id,
+                                member.userId,
+                                e.target.value as TeamRole,
+                              );
+                              await loadDetail(selected.id);
+                            })
+                          }
+                          style={{ height: 24, fontSize: 11 }}
+                        >
+                          <option value="editor">editor</option>
+                          <option value="viewer">viewer</option>
+                        </select>
+                      ) : (
+                        <span className="font-mono text-[10px]" style={{ color: "var(--muted-fg)" }}>
+                          {member.role}
+                        </span>
+                      )}
+
+                      {isOwner && member.role !== "owner" ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn"
+                            data-size="icon"
+                            title="Chuyển quyền owner"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                await ipc.teamTransferOwner(selected.id, member.userId);
+                                await loadDetail(selected.id);
+                                setNotice(`Đã chuyển owner cho ${member.email}.`);
+                              })
+                            }
+                          >
+                            <Crown size={12} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            data-size="icon"
+                            title="Xoá khỏi team"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                await ipc.teamMemberRemove(selected.id, member.userId);
+                                await loadDetail(selected.id);
+                              })
+                            }
+                          >
+                            <UserMinus size={12} aria-hidden="true" />
+                          </button>
+                        </>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-2 flex items-center gap-2 border-t pt-2">
+                  <input
+                    style={{
+                      flex: 1,
+                      height: 28,
+                      padding: "0 8px",
+                      border: "1px solid var(--border)",
+                      borderRadius: "var(--r-sm)",
+                      background: "var(--bg)",
+                      color: "var(--fg)",
+                      fontSize: 12,
+                    }}
+                    type="email"
+                    placeholder="email người cần mời"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                  />
+                  <select
+                    value={inviteRole}
+                    aria-label="Vai trò khi mời"
+                    onChange={(e) => setInviteRole(e.target.value as TeamRole)}
+                    style={{ height: 28, fontSize: 12 }}
+                  >
+                    <option value="editor">editor</option>
+                    <option value="viewer">viewer</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-variant="primary"
+                    style={{ height: 28, fontSize: 12 }}
+                    disabled={busy || !inviteEmail.includes("@")}
+                    onClick={() =>
+                      void run(async () => {
+                        await ipc.teamInvite(selected.id, inviteEmail.trim(), inviteRole);
+                        setInviteEmail("");
+                        setNotice(
+                          "Đã gửi lời mời. Người được mời phải đăng nhập đúng email đó (B3).",
+                        );
+                      })
+                    }
+                  >
+                    <Mail size={12} aria-hidden="true" />
+                    Mời
+                  </button>
+                </div>
+
+                {selected.role !== "owner" ? (
+                  <button
+                    type="button"
+                    className="btn self-start"
+                    style={{ height: 26, fontSize: 11.5 }}
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        if (!self) return;
+                        await ipc.teamMemberRemove(selected.id, self.userId);
+                        setSelected(null);
+                        await loadTeams();
+                      })
+                    }
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                    Rời team
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="p-3" style={{ fontSize: 12, color: "var(--muted-fg)" }}>
+                <p>Chọn một team để xem thành viên, hoặc tạo team mới.</p>
+
+                <div className="mt-4 flex flex-col gap-2">
+                  <span>Nhận lời mời bằng mã trong email:</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      style={{
+                        flex: 1,
+                        height: 28,
+                        padding: "0 8px",
+                        border: "1px solid var(--border)",
+                        borderRadius: "var(--r-sm)",
+                        background: "var(--bg)",
+                        color: "var(--fg)",
+                        fontSize: 12,
+                      }}
+                      placeholder="dán mã lời mời"
+                      value={inviteToken}
+                      onChange={(e) => {
+                        setInviteToken(e.target.value);
+                        setPreview(null);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ height: 28, fontSize: 12 }}
+                      disabled={busy || inviteToken.trim().length < 16}
+                      onClick={() =>
+                        void run(async () => {
+                          setPreview(await ipc.invitePreview(inviteToken.trim()));
+                        })
+                      }
+                    >
+                      Xem trước
+                    </button>
+                  </div>
+
+                  {preview ? (
+                    <div className="callout" data-tone={preview.matches ? "info" : "warn"}>
+                      <span>
+                        Team <b>{preview.teamName}</b> · vai trò {preview.role} · mời{" "}
+                        {preview.email}
+                        {preview.matches ? "" : " — KHÔNG khớp email đang đăng nhập"}
+                      </span>
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          className="btn"
+                          data-variant="primary"
+                          style={{ height: 26, fontSize: 11.5 }}
+                          disabled={busy || !preview.matches}
+                          onClick={() =>
+                            void run(async () => {
+                              const result = await ipc.inviteAccept(inviteToken.trim());
+                              setPreview(null);
+                              setInviteToken("");
+                              await loadTeams();
+                              await loadDetail(result.teamId);
+                              setNotice(`Đã vào team với vai trò ${result.role}.`);
+                            })
+                          }
+                        >
+                          Tham gia
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {busy ? (
+          <div className="px-3 py-2" style={{ fontSize: 11, color: "var(--muted-fg)" }}>
+            <Loader2 size={11} className="animate-spin" aria-hidden="true" /> Đang xử lý…
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

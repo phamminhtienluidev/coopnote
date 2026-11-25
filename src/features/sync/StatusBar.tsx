@@ -52,6 +52,7 @@ interface Props {
   committing: boolean;
   canShowHistory: boolean;
   auth: AuthState | null;
+  onOpenTeams: () => void;
   onLogout: () => void;
   onEnableHistory: () => void;
   onCommit: () => void;
@@ -66,6 +67,7 @@ export function StatusBar({
   committing,
   canShowHistory,
   auth,
+  onOpenTeams,
   onLogout,
   onEnableHistory,
   onCommit,
@@ -140,6 +142,14 @@ export function StatusBar({
               chưa xác nhận
             </span>
           ) : null}
+          <button
+            type="button"
+            className="statusbar-btn"
+            onClick={onOpenTeams}
+            title="Team và lời mời"
+          >
+            Team
+          </button>
           <button type="button" className="statusbar-btn" onClick={onLogout} title="Đăng xuất">
             Đăng xuất
           </button>

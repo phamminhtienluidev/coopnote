@@ -1,6 +1,11 @@
 import type {
+  AcceptInviteResult,
   AuthDevice,
   AuthState,
+  InvitePreview,
+  TeamDetail,
+  TeamRole,
+  TeamSummary,
   Backlink,
   CommitInfo,
   GitStatus,
@@ -15,7 +20,12 @@ import type {
   VaultInfo,
 } from "./types";
 import {
+  mockAcceptInvite,
   mockAuthState,
+  mockInvitePreview,
+  mockTeamCreate,
+  mockTeamDetail,
+  mockTeams,
   mockAuthDevices,
   mockBacklinks,
   mockCommit,
@@ -166,6 +176,43 @@ export const ipc = {
 
   authDevices(): Promise<AuthDevice[]> {
     return isTauri() ? invoke("auth_devices") : Promise.resolve(mockAuthDevices());
+  },
+
+  // --- Team (M6a) ---
+  teamList(): Promise<TeamSummary[]> {
+    return isTauri() ? invoke("team_list") : Promise.resolve(mockTeams());
+  },
+
+  teamCreate(name: string): Promise<TeamSummary> {
+    return isTauri() ? invoke("team_create", { name }) : Promise.resolve(mockTeamCreate(name));
+  },
+
+  teamGet(teamId: string): Promise<TeamDetail> {
+    return isTauri() ? invoke("team_get", { teamId }) : Promise.resolve(mockTeamDetail(teamId));
+  },
+
+  teamInvite(teamId: string, email: string, role: TeamRole): Promise<void> {
+    return isTauri() ? invoke("team_invite", { teamId, email, role }) : Promise.resolve();
+  },
+
+  teamMemberRemove(teamId: string, userId: string): Promise<void> {
+    return isTauri() ? invoke("team_member_remove", { teamId, userId }) : Promise.resolve();
+  },
+
+  teamMemberRole(teamId: string, userId: string, role: TeamRole): Promise<void> {
+    return isTauri() ? invoke("team_member_role", { teamId, userId, role }) : Promise.resolve();
+  },
+
+  teamTransferOwner(teamId: string, userId: string): Promise<void> {
+    return isTauri() ? invoke("team_transfer_owner", { teamId, userId }) : Promise.resolve();
+  },
+
+  invitePreview(token: string): Promise<InvitePreview> {
+    return isTauri() ? invoke("invite_preview", { token }) : Promise.resolve(mockInvitePreview);
+  },
+
+  inviteAccept(token: string): Promise<AcceptInviteResult> {
+    return isTauri() ? invoke("invite_accept", { token }) : Promise.resolve(mockAcceptInvite);
   },
 
   indexStatus(): Promise<IndexStatus> {
