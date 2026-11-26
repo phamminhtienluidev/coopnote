@@ -59,7 +59,7 @@ jobs:
       AUTH_SECRET: ci-secret-0123456789-0123456789-0123456789
       ENVIRONMENT: development
       PORT: "8787"
-      COOPNOTE_DB: ${{ runner.temp }}/coopnote-ci.sqlite
+      COOPNOTE_DB: /tmp/coopnote-ci.sqlite
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
