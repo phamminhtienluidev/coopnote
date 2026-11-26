@@ -404,27 +404,30 @@ nếu quên, app chạy local-only và không có team/sync.
 
 ---
 
-## ADR-023 · Không tự động nhận thay đổi từ remote
+## ADR-023 · Tự động nhận bản mới khi có người push (không cần bấm)
 
-**Trạng thái:** Đã chốt (2026-11-26)
+**Trạng thái:** Đã chốt (2026-11-26) — thay bản nháp trước đó (nói ngược)
 
-**Quyết định:** App **không polling, không tự fetch, không tự pull/push** — kể cả khi
-người khác vừa push hay khi mở app. Mọi thao tác mạng với Git chỉ xảy ra khi người dùng bấm:
+**Quyết định:** Khi vault đã gắn repo và người dùng đã đăng nhập, app **tự động**:
 
-| Nút | Lệnh | Làm gì |
-|---|---|---|
-| **Kiểm tra bản mới** | `sync_check` | chỉ `fetch` ref; **không** đụng working tree, không merge |
-| **Kéo từ remote** | `sync_pull` | fetch + fast-forward/merge (có xử lý xung đột) |
-| **Đẩy lên remote** | `sync_push` | commit phần đang có rồi push |
+1. gọi `sync_check` (chỉ `fetch` ref, không đụng file) — 4 giây sau khi mở app, mỗi **30 giây**,
+   và ngay khi quay lại app (visibilitychange);
+2. nếu `behind > 0` thì gọi `sync_pull` (fast-forward hoặc merge) — **không cần người dùng bấm**.
 
-Auto-commit 20 giây là **local** (`git commit`), không gửi gì lên mạng.
+**Không tự động:**
+- **push** — vẫn phải bấm "Đẩy lên remote" (tránh đẩy nhầm khi đang thử nghiệm).
+- **giải quyết xung đột** — pull trả `conflict` thì mở panel cho người dùng chọn ours/theirs/custom.
 
-**Lý do:** file của người dùng không được đổi ngoài ý muốn; tránh merge giữa lúc đang viết
-và tránh xung đột xuất hiện không báo trước.
+**Chặn an toàn (không kéo khi):**
+- đang gõ / chưa lưu (`dirty`, `saveState = saving`) — chờ lưu xong mới kéo;
+- đang có conflict chưa xử lý;
+- mất mạng — im lặng, chu kỳ sau thử lại.
+
+**Lý do:** người dùng muốn thấy bản mới của đồng đội mà không phải thao tác thủ công.
 
 **Hệ quả:**
-- Số "chưa kéo" chỉ đúng **sau khi bấm Kiểm tra** (tracking ref là dữ liệu cũ). UI hiện
-  "chưa kiểm tra bản mới" hoặc "kiểm tra lúc …" lấy từ mtime `.git/FETCH_HEAD`.
-- Có test `check_remote_only_fetches_refs`: fetch xong `behind = 1` nhưng file **chưa** xuất hiện,
-  working tree sạch; chỉ `pull` mới áp dụng.
-- Không thêm polling/auto-sync về sau mà không sửa ADR này.
+- File đang mở có thể bị cập nhật sau khi kéo; watcher nạp lại nội dung. Nếu đang gõ thì lần kéo đó
+  bị bỏ qua nên không mất chữ.
+- Nút **Kiểm tra bản mới** vẫn còn để kiểm tra ngay; `lastCheckedAt` lấy từ mtime `.git/FETCH_HEAD`.
+- Test `check_remote_only_fetches_refs` chứng minh `sync_check` chỉ fetch, không merge;
+  việc kéo là bước riêng, có kiểm tra điều kiện ở UI.

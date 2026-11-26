@@ -326,6 +326,11 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
             </button>
           </div>
 
+          <p className="mt-2" style={{ color: "var(--muted-fg)", fontSize: 11 }}>
+            Tự động kiểm tra và kéo bản mới mỗi 30 giây khi đã đăng nhập (và ngay khi quay lại app).
+            Đẩy lên remote vẫn phải bấm.
+          </p>
+
           {status?.mergeInProgress ? (
             <section className="mt-4 border-t pt-3">
               <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>

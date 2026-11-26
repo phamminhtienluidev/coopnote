@@ -33,6 +33,10 @@ type Theme = "light" | "dark";
 const AUTOSAVE_MS = 800;
 /** Bỏ qua event watcher do chính app vừa ghi (tránh reset con trỏ). */
 const SELF_WRITE_GRACE_MS = 1200;
+/** Tự động kiểm tra + kéo bản mới khi có người push (không cần bấm). ADR-023. */
+const AUTO_SYNC_MS = 30_000;
+/** Lần kiểm tra đầu sau khi mở app (chờ vault/watcher ổn định). */
+const AUTO_SYNC_FIRST_MS = 4_000;
 /** Đã bấm "Để sau" cho gợi ý gắn repo cá nhân. */
 const DEVICE_HINT_KEY = "coopnote:hide-device-hint";
 
@@ -83,6 +87,11 @@ export function App() {
   const pending = useRef<{ path: string; frontmatter: string | null; change: EditorChange } | null>(null);
   const dirty = useRef(false);
   const lastSaveAt = useRef(0);
+  /** Bản mới nhất của sync/saveState cho vòng tự động (tránh closure cũ). */
+  const syncRef = useRef<SyncStatus | null>(null);
+  syncRef.current = sync;
+  const saveStateRef = useRef<SaveState>("idle");
+  saveStateRef.current = saveState;
   /** Hash của bản đang mở trên đĩa — gửi kèm khi lưu để chặn ghi đè mù. */
   const baseHash = useRef<string | null>(null);
   /** Đang xung đột: khoá autosave cho tới khi người dùng chọn. */
@@ -214,6 +223,63 @@ export function App() {
       cancelled = true;
     };
   }, [loadVault]);
+
+  /**
+   * Tự động nhận bản mới: kiểm tra remote rồi kéo khi có commit mới (ADR-023).
+   *
+   * Tự động nhưng **không liều**:
+   * - bỏ qua khi đang gõ/chưa lưu (`dirty`, đang `saving`)
+   * - bỏ qua khi đang giải quyết xung đột
+   * - mất mạng thì im lặng, lần sau thử lại
+   * - kéo về mà có xung đột thì mở panel để người dùng chọn, không tự giải quyết
+   */
+  const syncConfigured = Boolean(sync?.configured);
+
+  useEffect(() => {
+    if (!auth?.signedIn || !syncConfigured) return;
+    let cancelled = false;
+
+    const syncNow = async () => {
+      if (cancelled) return;
+      if (syncRef.current?.mergeInProgress || conflictRef.current) return;
+      if (dirty.current || saveStateRef.current === "saving") return;
+
+      try {
+        const checked = await ipc.syncCheck();
+        if (cancelled) return;
+        setSync(checked);
+        if (checked.behind === 0 || checked.mergeInProgress) return;
+
+        const pulled = await ipc.syncPull();
+        if (cancelled) return;
+        setSync(pulled);
+        if (pulled.state === "conflict") {
+          // Có xung đột thật: để người dùng chọn, KHÔNG tự giải quyết.
+          setSyncOpen(true);
+          return;
+        }
+        setDataVersion((v) => v + 1);
+        void refreshGit();
+      } catch {
+        // Mất mạng / server chưa sẵn sàng: im lặng, tick sau thử lại.
+      }
+    };
+
+    const first = window.setTimeout(() => void syncNow(), AUTO_SYNC_FIRST_MS);
+    const timer = window.setInterval(() => void syncNow(), AUTO_SYNC_MS);
+    // Quay lại app sau khi đi chỗ khác → kiểm tra ngay, không chờ hết chu kỳ.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void syncNow();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [auth?.signedIn, syncConfigured, refreshGit]);
 
   /** Ghi ngay nội dung đang chờ (dùng khi đổi note, blur, đóng app). */
   const flush = useCallback(async () => {
