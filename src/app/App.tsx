@@ -31,6 +31,8 @@ type Theme = "light" | "dark";
 const AUTOSAVE_MS = 800;
 /** Bỏ qua event watcher do chính app vừa ghi (tránh reset con trỏ). */
 const SELF_WRITE_GRACE_MS = 1200;
+/** Đã bấm "Để sau" cho gợi ý gắn repo cá nhân. */
+const DEVICE_HINT_KEY = "coopnote:hide-device-hint";
 
 function collectNotes(nodes: TreeNode[]): TreeNode[] {
   return nodes.flatMap((n) => (n.kind === "note" ? [n] : collectNotes(n.children ?? [])));
@@ -68,6 +70,10 @@ export function App() {
   const [teamsOpen, setTeamsOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Gợi ý "mở trên máy khác" chỉ hiện 1 lần, người dùng bấm Để sau là thôi. */
+  const [deviceHintHidden, setDeviceHintHidden] = useState(
+    () => localStorage.getItem(DEVICE_HINT_KEY) === "1",
+  );
 
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<{ path: string; frontmatter: string | null; change: EditorChange } | null>(null);
@@ -407,6 +413,23 @@ export function App() {
 
   const notes = useMemo(() => collectNotes(tree), [tree]);
 
+  /**
+   * Chỉ gợi ý khi đã đăng nhập (có backend), đã có ít nhất 1 note, và vault chưa
+   * gắn repo nào. Không bao giờ chặn viết — chỉ là một dải thông tin bỏ qua được.
+   */
+  const showDeviceHint =
+    Boolean(auth?.signedIn) &&
+    Boolean(vault) &&
+    sync !== null &&
+    !sync.configured &&
+    notes.length > 0 &&
+    !deviceHintHidden;
+
+  const dismissDeviceHint = useCallback(() => {
+    localStorage.setItem(DEVICE_HINT_KEY, "1");
+    setDeviceHintHidden(true);
+  }, []);
+
   /** Tìm toàn văn qua FTS5 (Rust) — debounce 150ms khi gõ trong palette. */
   const handleQuery = useCallback(
     (q: string) => {
@@ -537,6 +560,31 @@ export function App() {
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           />
+          {showDeviceHint ? (
+            <div className="callout" role="status" style={{ margin: "12px 16px 0" }}>
+              <span style={{ flex: 1 }}>
+                Muốn mở ghi chú này trên máy khác? Gắn một repo riêng tư — ghi chú vẫn nằm trên
+                máy bạn, GitHub chỉ giữ bản sao để đồng bộ.
+              </span>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 26, fontSize: 12 }}
+                onClick={() => setSyncOpen(true)}
+              >
+                Gắn repo
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 26, fontSize: 12 }}
+                onClick={dismissDeviceHint}
+                title="Không hiện lại gợi ý này"
+              >
+                Để sau
+              </button>
+            </div>
+          ) : null}
           {mode === "tauri" && !vault ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="doc">

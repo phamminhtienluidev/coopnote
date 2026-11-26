@@ -155,7 +155,17 @@ export function StatusBar({
           <button type="button" className="statusbar-btn" onClick={onOpenSync} title="Đồng bộ với GitHub">
             Đồng bộ
           </button>
-          <button type="button" className="statusbar-btn" onClick={onLogout} title="Đăng xuất">
+          <button
+            type="button"
+            className="statusbar-btn"
+            onClick={onLogout}
+            disabled={status?.mergeInProgress ?? false}
+            title={
+              status?.mergeInProgress
+                ? "Đang giải quyết xung đột — xử lý xong rồi mới đăng xuất"
+                : "Đăng xuất"
+            }
+          >
             Đăng xuất
           </button>
         </span>

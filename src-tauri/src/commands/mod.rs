@@ -738,6 +738,18 @@ pub fn auth_verify(state: State<'_, AppState>, token: String) -> Result<AuthStat
 
 #[tauri::command]
 pub fn auth_logout(state: State<'_, AppState>) -> Result<AuthStateDto> {
+    // Đang merge dở: xoá token thì không còn quyền để hoàn tất/huỷ merge, mà
+    // worktree vẫn ở trạng thái nửa vời. Chặn trước, không chỉ cảnh báo ở UI.
+    if let Ok(root) = vault_root(&state) {
+        if let Ok(repo) = GitRepo::open(&root) {
+            if repo.merge_in_progress() {
+                return Err(AppError::InvalidInput(
+                    "đang giải quyết xung đột đồng bộ — xử lý xong rồi mới đăng xuất".into(),
+                ));
+            }
+        }
+    }
+
     let mut auth = lock_auth(&state)?;
     if let (Some(api), Some(access)) = (auth.api.clone(), auth.access.clone()) {
         // Mất mạng vẫn phải đăng xuất local.

@@ -62,7 +62,7 @@ Kiểm bằng đường code (chưa có test tự động cho UI):
 | # | Việc | Ghi chú |
 |---|---|---|
 | 1 | **Máy thứ 2**: đăng nhập → thấy repo → clone vào vault trống | cần deploy + test thật |
-| 2 | Banner "Mở trên thiết bị khác?" chỉ hiện **sau note đầu tiên**, không chặn viết | chưa làm |
+| 2 | Banner "Mở trên thiết bị khác?" chỉ hiện **sau note đầu tiên**, không chặn viết | ✅ đã làm: chỉ hiện khi đã đăng nhập + có ≥1 note + vault chưa gắn repo; có nút **Để sau** (nhớ bằng localStorage) |
 | 3 | Repo bị xoá trên GitHub → app hạ cấp local, không mất note | webhook đã ngắt repo; UI cần thông báo rõ |
-| 4 | Logout khi đang có conflict dở | cần chặn/ cảnh báo (M7) |
+| 4 | Logout khi đang có conflict dở | ✅ đã chặn 2 lớp: `auth_logout` từ chối khi `merge_in_progress()`; nút Đăng xuất bị disable kèm tooltip |
 | 5 | Chạy thật với GitHub (token, clone, push) | deploy backend |
