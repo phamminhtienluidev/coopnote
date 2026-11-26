@@ -33,3 +33,24 @@ export function timingSafeEqual(a: string, b: string): boolean {
   }
   return diff === 0;
 }
+
+/**
+ * ID công khai của tài khoản — thứ người khác dùng để mời vào team.
+ *
+ * Bỏ các ký tự dễ nhầm khi đọc/đánh máy (0, 1, i, l, o). 8 ký tự × 31 ký tự
+ * ≈ 8.5e11 khả năng: đủ để không dò được, nhưng vẫn ngắn để gửi qua chat.
+ */
+const PUBLIC_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+const PUBLIC_ID_RE = /^[2-9a-hjkmnp-z]{6,12}$/;
+
+export function newPublicId(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const byte of bytes) out += PUBLIC_ID_ALPHABET[byte % PUBLIC_ID_ALPHABET.length];
+  return out;
+}
+
+export function isPublicId(value: string): boolean {
+  return PUBLIC_ID_RE.test(value);
+}

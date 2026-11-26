@@ -7,7 +7,7 @@ import {
 } from "../env";
 import { sendAuthMail, type AuthMailKind } from "../lib/email";
 import { exchangeGoogleCode, type GoogleIdentity } from "../lib/google-auth";
-import { newId, newSecret, sha256Hex, timingSafeEqual } from "../lib/ids";
+import { newId, newPublicId, newSecret, sha256Hex, timingSafeEqual } from "../lib/ids";
 import { signAccessToken } from "../lib/jwt";
 import {
   burnPasswordTime,
@@ -37,6 +37,8 @@ interface UserRow {
   password_hash: string;
   display_name: string | null;
   created_at: number;
+  /** ID công khai để mời vào team (migration 0006). */
+  public_id?: string | null;
   /** Chỉ có ở tài khoản đăng nhập Google (migration 0005). */
   google_sub?: string | null;
 }
@@ -53,6 +55,7 @@ interface SessionRow {
 function userDto(row: UserRow) {
   return {
     id: row.id,
+    publicId: row.public_id ?? null,
     email: row.email,
     displayName: row.display_name,
     verified: row.email_verified_at !== null,
@@ -147,10 +150,11 @@ auth.post("/register", async (c) => {
 
   const userId = newId();
   await c.env.DB.prepare(
-    `INSERT INTO users (id, email, email_verified_at, password_hash, display_name, created_at)
-     VALUES (?, ?, NULL, ?, ?, ?)`,
+    `INSERT INTO users
+       (id, public_id, email, email_verified_at, password_hash, display_name, created_at)
+     VALUES (?, ?, ?, NULL, ?, ?, ?)`,
   )
-    .bind(userId, email, await hashPassword(password), displayName, nowSec())
+    .bind(userId, newPublicId(), email, await hashPassword(password), displayName, nowSec())
     .run();
 
   await issueToken(c.env, userId, "verify", VERIFY_TTL, email);
@@ -204,7 +208,7 @@ auth.post("/login", async (c) => {
   if (!attemptLimit.allowed) return tooMany(c, attemptLimit.remaining);
 
   const user = await c.env.DB.prepare(
-    "SELECT id, email, email_verified_at, password_hash, display_name, created_at FROM users WHERE email = ?",
+    "SELECT id, email, email_verified_at, password_hash, display_name, created_at, public_id FROM users WHERE email = ?",
   )
     .bind(email)
     .first<UserRow>();
@@ -315,11 +319,12 @@ auth.post("/google", async (c) => {
       const userId = newId();
       await c.env.DB.prepare(
         `INSERT INTO users
-           (id, email, email_verified_at, password_hash, display_name, created_at, google_sub)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+           (id, public_id, email, email_verified_at, password_hash, display_name, created_at, google_sub)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           userId,
+          newPublicId(),
           identity.email,
           now,
           NO_PASSWORD_HASH,

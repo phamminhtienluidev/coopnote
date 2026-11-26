@@ -5,7 +5,8 @@
  *   npm run smoke                    # cửa sổ 2
  *
  * Kiểm tra: đăng ký → đọc mã trong dev_emails → xác nhận → đăng nhập → /me →
- * tạo team → mời người thứ hai → người đó chấp nhận → refresh → logout → token cũ bị chặn.
+ * tạo team → mời bằng ID tài khoản → người đó thấy thông báo và chấp nhận →
+ * refresh → logout → token cũ bị chặn.
  *
  * Không phụ thuộc wrangler/Cloudflare. Không dùng thư viện ngoài.
  */
@@ -131,21 +132,28 @@ if (!teamId) die("tạo team không trả id", teamBody);
 const teams = await request("GET", "/teams", null, sessionA.accessToken);
 expectStatus(teams, 200, "GET /teams");
 
-// --- Mời người thứ hai ---
+// --- Mời người thứ hai (bằng ID tài khoản, thông báo trong app; KHÔNG gửi mail) ---
+const sessionB = await register(emailB);
+const publicIdB = sessionB.user?.publicId;
+if (!publicIdB) die("tài khoản B không có publicId", sessionB);
+
+const lookup = await request("GET", `/users/lookup?publicId=${publicIdB}`, null, sessionA.accessToken);
+expectStatus(lookup, 200, "tra ID trước khi mời");
+
 const invite = await request(
   "POST",
   `/teams/${teamId}/invites`,
-  { email: emailB, role: "editor" },
+  { publicId: publicIdB, role: "editor" },
   sessionA.accessToken,
 );
-expectStatus(invite, 202, "mời người thứ hai");
+expectStatus(invite, 202, "mời bằng ID");
 
-const inviteCode = devCode(emailB, "invite");
-const preview = await request("GET", `/invites/${inviteCode}`, null, sessionA.accessToken);
-expectStatus(preview, 200, "xem lời mời");
+const inbox = await request("GET", "/me/invites", null, sessionB.accessToken);
+const inboxBody = expectStatus(inbox, 200, "thông báo trong tài khoản");
+const inviteId = inboxBody?.invites?.[0]?.id;
+if (!inviteId) die("không thấy lời mời trong tài khoản", inboxBody);
 
-const sessionB = await register(emailB);
-const accept = await request("POST", `/invites/${inviteCode}/accept`, null, sessionB.accessToken);
+const accept = await request("POST", `/me/invites/${inviteId}/accept`, null, sessionB.accessToken);
 expectStatus(accept, 200, "người thứ hai chấp nhận lời mời");
 
 const teamDetail = await request("GET", `/teams/${teamId}`, null, sessionA.accessToken);

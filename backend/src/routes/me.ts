@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import { nowSec, type AppEnv } from "../env";
+import { isPublicId } from "../lib/ids";
+import { checkRateLimit } from "../lib/rate-limit";
 import { requireAuth } from "../middleware/auth";
 
 const me = new Hono<AppEnv>();
@@ -9,7 +11,7 @@ me.use("/me/devices", requireAuth);
 
 me.get("/me", async (c) => {
   const user = await c.env.DB.prepare(
-    `SELECT id, email, display_name, email_verified_at, created_at
+    `SELECT id, email, display_name, email_verified_at, created_at, public_id
      FROM users WHERE id = ?`,
   )
     .bind(c.get("userId"))
@@ -19,17 +21,49 @@ me.get("/me", async (c) => {
       display_name: string | null;
       email_verified_at: number | null;
       created_at: number;
+      public_id: string | null;
     }>();
 
   if (!user) return c.json({ error: "unauthorized" }, 401);
 
   return c.json({
     id: user.id,
+    publicId: user.public_id,
     email: user.email,
     displayName: user.display_name,
     verified: user.email_verified_at !== null,
     createdAt: user.created_at,
   });
+});
+
+/**
+ * GET /users/lookup?publicId=… — tra tên hiển thị trước khi mời.
+ *
+ * Chỉ trả tên + ID, không trả email. Có rate limit để không dò được danh sách user.
+ */
+me.get("/users/lookup", requireAuth, async (c) => {
+  const publicId = (c.req.query("publicId") ?? "").trim().toLowerCase();
+  if (!isPublicId(publicId)) return c.json({ error: "invalid_id" }, 400);
+
+  const limit = await checkRateLimit(
+    c.env.DB,
+    `lookup:user:${c.get("userId")}`,
+    60,
+    3600,
+  );
+  if (!limit.allowed) {
+    c.header("retry-after", "3600");
+    return c.json({ error: "rate_limited" }, 429);
+  }
+
+  const row = await c.env.DB.prepare(
+    "SELECT public_id, display_name FROM users WHERE public_id = ?",
+  )
+    .bind(publicId)
+    .first<{ public_id: string | null; display_name: string | null }>();
+
+  if (!row) return c.json({ error: "not_found" }, 404);
+  return c.json({ publicId: row.public_id, displayName: row.display_name });
 });
 
 interface DeviceRow {

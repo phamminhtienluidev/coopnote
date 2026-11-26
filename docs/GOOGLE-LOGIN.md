@@ -79,6 +79,6 @@ Muốn dùng trực tiếp Resend/Brevo cần thêm adapter (~50 dòng + test) h
 |---|---|
 | 1 | Client Rust: PKCE + mở trình duyệt + loopback listener + gọi `/auth/google` |
 | 2 | UI: nút **Đăng nhập bằng Google** trong `AuthGate` |
-| 3 | `GET /me/invites` + `POST /me/invites/:id/accept` (nhận lời mời không cần link email) |
-| 4 | Adapter email Resend/Brevo |
+| 3 | ✅ `GET /me/invites` + accept/decline (mời bằng ID tài khoản — xem `docs/M6a.md`) |
+| 4 | Adapter email Resend/Brevo (chỉ còn cần cho xác nhận email / đặt lại mật khẩu; lời mời KHÔNG dùng email) |
 | 5 | Tạo Google OAuth client + đặt 2 biến môi trường (việc của người triển khai) |

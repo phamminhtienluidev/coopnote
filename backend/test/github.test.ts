@@ -34,6 +34,7 @@ async function tokenFromMail(to: string, subjectLike: string): Promise<string> {
 interface Session {
   access: string;
   userId: string;
+  publicId: string;
   email: string;
 }
 
@@ -42,8 +43,13 @@ async function signup(email: string): Promise<Session> {
   const token = await tokenFromMail(email, "Xác nhận email%");
   await post("/auth/verify", { token });
   const res = await post("/auth/login", { email, password: PASSWORD });
-  const body = (await res.json()) as { accessToken: string; user: { id: string; email: string } };
-  return { access: body.accessToken, userId: body.user.id, email: body.user.email };
+  const body = (await res.json()) as { accessToken: string; user: { id: string; publicId: string; email: string } };
+  return {
+    access: body.accessToken,
+    userId: body.user.id,
+    publicId: body.user.publicId,
+    email: body.user.email,
+  };
 }
 
 async function createTeam(owner: Session): Promise<string> {
@@ -53,10 +59,15 @@ async function createTeam(owner: Session): Promise<string> {
 }
 
 async function addMember(teamId: string, owner: Session, email: string, role: "editor" | "viewer") {
-  await post(`/teams/${teamId}/invites`, { email, role }, owner.access);
-  const token = await tokenFromMail(email, "Lời mời%");
+  // Luồng mới: mời bằng ID tài khoản, người được mời nhận thông báo trong app.
   const member = await signup(email);
-  await post(`/invites/${token}/accept`, {}, member.access);
+  await post(`/teams/${teamId}/invites`, { publicId: member.publicId, role }, owner.access);
+  const inbox = (await (await get("/me/invites", member.access)).json()) as {
+    invites: { id: string }[];
+  };
+  const inviteId = inbox.invites[0]?.id;
+  if (!inviteId) throw new Error("không thấy lời mời trong tài khoản");
+  await post(`/me/invites/${inviteId}/accept`, {}, member.access);
   return member;
 }
 

@@ -76,3 +76,31 @@ chờ; cron dọn invite/token hết hạn (`src/jobs/prune.ts`). Hướng dẫn
   làm UI nếu cần.
 - Quyền team **chưa** gắn với Git: mint token GitHub là M6b, và ở đó phải kiểm tra membership
   trước khi cấp token (gate của M6b).
+
+---
+
+## Cập nhật 2026-11-26 — mời bằng ID tài khoản (bỏ email)
+
+Quyết định: **không gửi email cho lời mời**. Mỗi tài khoản có `public_id` ngắn
+(8 ký tự, bỏ ký tự dễ nhầm), owner mời bằng ID đó; người được mời thấy thông báo
+trong tài khoản.
+
+| Endpoint | Việc |
+|---|---|
+| `POST /teams/:id/invites { publicId, role }` | mời; ID lạ → 404, tự mời → 400, đã là member → 409 |
+| `GET /teams/:id/invites` | danh sách chờ kèm `publicId` + `displayName` |
+| `DELETE /teams/:id/invites/:id` | huỷ (không đổi) |
+| `GET /users/lookup?publicId=` | xem tên trước khi mời; **không trả email**; rate limit 60/giờ |
+| `GET /me/invites` | thông báo trong tài khoản: lời mời đang chờ |
+| `POST /me/invites/:id/accept` | vào team ngay trong app |
+| `POST /me/invites/:id/decline` | từ chối; owner mời lại được |
+
+Đã bỏ: `GET /invites/:token`, `POST /invites/:token/accept`, `sendInviteMail`.
+Migration `0006`: `users.public_id`, bảng `invites` chuyển sang `invitee_id`
+(lời mời cũ gắn email nên không map được — bỏ).
+
+Kiểm chứng: backend **72/72** test, smoke **19/19** bước
+(`npm run smoke`: đăng ký → team → tra ID → mời → thấy trong tài khoản → accept).
+
+**Còn lại:** client Rust + `TeamPanel` vẫn đang gọi API cũ (`{email}`), nên UI
+mời hiện chưa dùng được cho tới khi cập nhật.

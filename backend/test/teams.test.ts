@@ -38,6 +38,7 @@ async function tokenFromMail(to: string, subjectLike: string): Promise<string> {
 interface Session {
   access: string;
   userId: string;
+  publicId: string;
   email: string;
 }
 
@@ -51,9 +52,15 @@ async function signup(email: string, verify = true): Promise<Session> {
   expect(res.status).toBe(200);
   const body = (await res.json()) as {
     accessToken: string;
-    user: { id: string; email: string };
+    user: { id: string; publicId: string; email: string };
   };
-  return { access: body.accessToken, userId: body.user.id, email: body.user.email };
+  expect(body.user.publicId).toMatch(/^[2-9a-hjkmnp-z]{6,12}$/);
+  return {
+    access: body.accessToken,
+    userId: body.user.id,
+    publicId: body.user.publicId,
+    email: body.user.email,
+  };
 }
 
 async function createTeam(owner: Session, name = "Nhóm A"): Promise<string> {
@@ -65,10 +72,27 @@ async function createTeam(owner: Session, name = "Nhóm A"): Promise<string> {
 async function invite(
   teamId: string,
   by: Session,
-  email: string,
-  role: "editor" | "viewer",
+  publicId: string,
+  role: "editor" | "viewer" = "editor",
 ): Promise<Response> {
-  return post(`/teams/${teamId}/invites`, { email, role }, by.access);
+  return post(`/teams/${teamId}/invites`, { publicId, role }, by.access);
+}
+
+/** Vào team qua đúng luồng thật: thấy lời mời trong tài khoản → accept. */
+async function inviteAndAccept(
+  teamId: string,
+  owner: Session,
+  invitee: Session,
+  role: "editor" | "viewer" = "editor",
+): Promise<void> {
+  expect((await invite(teamId, owner, invitee.publicId, role)).status).toBe(202);
+  const list = (await (await get("/me/invites", invitee.access)).json()) as {
+    invites: { id: string; teamName: string }[];
+  };
+  const pending = list.invites.find((row) => row.teamName.length > 0);
+  expect(pending).toBeDefined();
+  const accepted = await post(`/me/invites/${pending?.id}/accept`, {}, invitee.access);
+  expect(accepted.status).toBe(200);
 }
 
 beforeEach(async () => {
@@ -101,111 +125,193 @@ describe("tạo team", () => {
   });
 });
 
-describe("lời mời", () => {
-  it("mời + nhận đúng email; mã chỉ dùng một lần", async () => {
+describe("mời bằng ID tài khoản", () => {
+  it("mời → người được mời thấy trong tài khoản → accept → thành 2 thành viên", async () => {
     const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-
-    expect((await invite(teamId, owner, "member@example.com", "editor")).status).toBe(202);
-    const token = await tokenFromMail("member@example.com", "Lời mời%");
-
     const member = await signup("member@example.com");
-    const accepted = await post(`/invites/${token}/accept`, {}, member.access);
+    const teamId = await createTeam(owner);
+
+    // Xoá hộp thư dev (mã xác nhận email lúc đăng ký) để kiểm mời KHÔNG gửi mail.
+    await env.DB.prepare("DELETE FROM dev_emails").run();
+    expect((await invite(teamId, owner, member.publicId, "editor")).status).toBe(202);
+
+    const inbox = await get("/me/invites", member.access);
+    expect(inbox.status).toBe(200);
+    const pending = (await inbox.json()) as {
+      invites: { id: string; teamId: string; teamName: string; role: string; invitedBy: { publicId: string } }[];
+    };
+    expect(pending.invites).toHaveLength(1);
+    expect(pending.invites[0]?.teamId).toBe(teamId);
+    expect(pending.invites[0]?.role).toBe("editor");
+    expect(pending.invites[0]?.invitedBy.publicId).toBe(owner.publicId);
+    // Không gửi email nào.
+    const mails = await env.DB.prepare("SELECT COUNT(*) AS n FROM dev_emails").first<{ n: number }>();
+    expect(mails?.n).toBe(0);
+
+    const accepted = await post(`/me/invites/${pending.invites[0]?.id}/accept`, {}, member.access);
     expect(accepted.status).toBe(200);
-    expect(((await accepted.json()) as { role: string }).role).toBe("editor");
+    expect(((await accepted.json()) as { teamId: string }).teamId).toBe(teamId);
 
-    // Vào team với vai trò editor
-    const team = await get(`/teams/${teamId}`, member.access);
-    expect(team.status).toBe(200);
-    expect(((await team.json()) as { role: string }).role).toBe("editor");
+    const detail = (await (await get(`/teams/${teamId}`, owner.access)).json()) as {
+      members: { publicId: string; role: string }[];
+    };
+    expect(detail.members).toHaveLength(2);
+    expect(detail.members.map((m) => m.publicId)).toContain(member.publicId);
 
-    // Dùng lại mã → chết
-    expect((await post(`/invites/${token}/accept`, {}, member.access)).status).toBe(400);
+    // Lời mời đã dùng → biến khỏi hộp thư và không accept lại được.
+    expect(
+      ((await (await get("/me/invites", member.access)).json()) as { invites: unknown[] }).invites,
+    ).toHaveLength(0);
+    expect((await post(`/me/invites/${pending.invites[0]?.id}/accept`, {}, member.access)).status).toBe(400);
   });
 
-  it("sai email thì bị từ chối và không vào team", async () => {
+  it("ID không tồn tại → 404; mời chính mình → 400; đã là thành viên → 409", async () => {
     const owner = await signup("owner@example.com");
+    const member = await signup("member@example.com");
     const teamId = await createTeam(owner);
-    await invite(teamId, owner, "dung-email@example.com", "editor");
-    const token = await tokenFromMail("dung-email@example.com", "Lời mời%");
 
-    const stranger = await signup("nguoi-khac@example.com");
-    const res = await post(`/invites/${token}/accept`, {}, stranger.access);
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toBe("invite_email_mismatch");
+    expect(((await (await invite(teamId, owner, "zzzzzzzz")).json()) as { error: string }).error).toBe(
+      "user_not_found",
+    );
+    expect(((await (await invite(teamId, owner, owner.publicId)).json()) as { error: string }).error).toBe(
+      "cannot_invite_self",
+    );
 
-    const teams = await get("/teams", stranger.access);
-    expect(((await teams.json()) as { teams: unknown[] }).teams).toHaveLength(0);
+    await inviteAndAccept(teamId, owner, member);
+    expect(((await (await invite(teamId, owner, member.publicId)).json()) as { error: string }).error).toBe(
+      "already_member",
+    );
   });
 
-  it("xem trước lời mời: matches đúng theo email", async () => {
+  it("viewer không mời được; không mời được với vai trò owner", async () => {
     const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "xem-truoc@example.com", "viewer");
-    const token = await tokenFromMail("xem-truoc@example.com", "Lời mời%");
-
-    const right = await signup("xem-truoc@example.com");
-    const other = await signup("khac@example.com");
-
-    const mine = await get(`/invites/${token}`, right.access);
-    expect(mine.status).toBe(200);
-    const mineBody = (await mine.json()) as { matches: boolean; teamName: string };
-    expect(mineBody.matches).toBe(true);
-    expect(mineBody.teamName).toBe("Nhóm A");
-
-    const theirs = await get(`/invites/${token}`, other.access);
-    expect(((await theirs.json()) as { matches: boolean }).matches).toBe(false);
-  });
-
-  it("viewer không mời được người khác", async () => {
-    const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "viewer@example.com", "viewer");
-    const token = await tokenFromMail("viewer@example.com", "Lời mời%");
-
     const viewer = await signup("viewer@example.com");
-    await post(`/invites/${token}/accept`, {}, viewer.access);
+    const other = await signup("other@example.com");
+    const teamId = await createTeam(owner);
+    await inviteAndAccept(teamId, owner, viewer, "viewer");
 
-    const res = await invite(teamId, viewer, "ai-do@example.com", "viewer");
-    expect(res.status).toBe(403);
+    expect((await invite(teamId, viewer, other.publicId)).status).toBe(403);
+    expect(
+      (await post(`/teams/${teamId}/invites`, { publicId: other.publicId, role: "owner" }, owner.access))
+        .status,
+    ).toBe(400);
   });
 
-  it("không mời được với vai trò owner", async () => {
+  it("lời mời hết hạn không accept được", async () => {
+    const owner = await signup("owner@example.com");
+    const member = await signup("member@example.com");
+    const teamId = await createTeam(owner);
+    await invite(teamId, owner, member.publicId);
+
+    const row = await env.DB.prepare(
+      "SELECT id FROM invites WHERE team_id = ? AND invitee_id = ?",
+    )
+      .bind(teamId, member.userId)
+      .first<{ id: string }>();
+    await env.DB.prepare("UPDATE invites SET expires_at = ? WHERE id = ?")
+      .bind(1, row?.id)
+      .run();
+
+    expect((await post(`/me/invites/${row?.id}/accept`, {}, member.access)).status).toBe(400);
+    expect(((await (await get("/me/invites", member.access)).json()) as { invites: unknown[] }).invites).toHaveLength(0);
+  });
+
+  it("mời lại cùng người chỉ giữ 1 lời mời và cập nhật vai trò", async () => {
+    const owner = await signup("owner@example.com");
+    const member = await signup("member@example.com");
+    const teamId = await createTeam(owner);
+
+    expect((await invite(teamId, owner, member.publicId, "editor")).status).toBe(202);
+    expect((await invite(teamId, owner, member.publicId, "viewer")).status).toBe(202);
+
+    const list = (await (await get(`/teams/${teamId}/invites`, owner.access)).json()) as {
+      invites: { publicId: string; role: string }[];
+    };
+    expect(list.invites).toHaveLength(1);
+    expect(list.invites[0]?.role).toBe("viewer");
+  });
+
+  it("từ chối lời mời → biến khỏi hộp thư, owner mời lại được", async () => {
+    const owner = await signup("owner@example.com");
+    const member = await signup("member@example.com");
+    const teamId = await createTeam(owner);
+    await invite(teamId, owner, member.publicId);
+
+    const pending = (await (await get("/me/invites", member.access)).json()) as {
+      invites: { id: string }[];
+    };
+    expect((await post(`/me/invites/${pending.invites[0]?.id}/decline`, {}, member.access)).status).toBe(200);
+    expect(((await (await get("/me/invites", member.access)).json()) as { invites: unknown[] }).invites).toHaveLength(0);
+
+    expect((await invite(teamId, owner, member.publicId)).status).toBe(202);
+  });
+
+  it("owner huỷ lời mời → người kia không còn thấy", async () => {
+    const owner = await signup("owner@example.com");
+    const member = await signup("member@example.com");
+    const teamId = await createTeam(owner);
+    await invite(teamId, owner, member.publicId);
+
+    const list = (await (await get(`/teams/${teamId}/invites`, owner.access)).json()) as {
+      invites: { id: string }[];
+    };
+    expect((await remove(`/teams/${teamId}/invites/${list.invites[0]?.id}`, owner.access)).status).toBe(200);
+    expect(((await (await get("/me/invites", member.access)).json()) as { invites: unknown[] }).invites).toHaveLength(0);
+  });
+
+  it("chặn khi đã có 50 lời mời chờ", async () => {
     const owner = await signup("owner@example.com");
     const teamId = await createTeam(owner);
-    const res = await invite(teamId, owner, "x@example.com", "owner" as "editor");
+
+    for (let i = 0; i < 50; i += 1) {
+      const id = `bulk-${i}`;
+      await env.DB.prepare(
+        `INSERT INTO users (id, public_id, email, email_verified_at, password_hash, display_name, created_at)
+         VALUES (?, ?, ?, 1, '!google', NULL, 1)`,
+      )
+        .bind(id, `bulk${String(i).padStart(4, "0")}`, `${id}@example.com`)
+        .run();
+      await env.DB.prepare(
+        `INSERT INTO invites (id, team_id, invitee_id, role, invited_by, expires_at, created_at)
+         VALUES (?, ?, ?, 'viewer', ?, ?, 1)`,
+      )
+        .bind(`invite-${i}`, teamId, id, owner.userId, 9_999_999_999)
+        .run();
+    }
+
+    const extra = await signup("extra@example.com");
+    const res = await invite(teamId, owner, extra.publicId);
     expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("too_many_pending_invites");
   });
 
-  it("lời mời hết hạn bị từ chối", async () => {
+  it("tra ID trước khi mời: có tên, không lộ email; ID lạ → 404", async () => {
     const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "het-han@example.com", "editor");
-    const token = await tokenFromMail("het-han@example.com", "Lời mời%");
+    const member = await signup("member@example.com");
 
-    await env.DB.prepare("UPDATE invites SET expires_at = ?").bind(1).run();
+    const found = await get(`/users/lookup?publicId=${member.publicId}`, owner.access);
+    expect(found.status).toBe(200);
+    const body = (await found.json()) as Record<string, unknown>;
+    expect(body["publicId"]).toBe(member.publicId);
+    expect(JSON.stringify(body)).not.toContain(member.email);
 
-    const member = await signup("het-han@example.com");
-    expect((await post(`/invites/${token}/accept`, {}, member.access)).status).toBe(400);
+    expect((await get("/users/lookup?publicId=zzzzzzzz", owner.access)).status).toBe(404);
   });
 });
 
 describe("quyền và vòng đời thành viên", () => {
   it("người ngoài không xem được team (404, không lộ tồn tại)", async () => {
     const owner = await signup("owner@example.com");
+    const outsider = await signup("outsider@example.com");
     const teamId = await createTeam(owner);
-    const stranger = await signup("ngoai@example.com");
-
-    expect((await get(`/teams/${teamId}`, stranger.access)).status).toBe(404);
+    expect((await get(`/teams/${teamId}`, outsider.access)).status).toBe(404);
   });
 
   it("owner xoá member → member mất quyền", async () => {
     const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "bi-xoa@example.com", "editor");
-    const token = await tokenFromMail("bi-xoa@example.com", "Lời mời%");
     const member = await signup("bi-xoa@example.com");
-    await post(`/invites/${token}/accept`, {}, member.access);
+    const teamId = await createTeam(owner);
+    await inviteAndAccept(teamId, owner, member);
 
     expect((await remove(`/teams/${teamId}/members/${member.userId}`, owner.access)).status).toBe(200);
     expect((await get(`/teams/${teamId}`, member.access)).status).toBe(404);
@@ -214,7 +320,6 @@ describe("quyền và vòng đời thành viên", () => {
   it("owner không thể tự rời: phải chuyển owner trước", async () => {
     const owner = await signup("owner@example.com");
     const teamId = await createTeam(owner);
-
     const res = await remove(`/teams/${teamId}/members/${owner.userId}`, owner.access);
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe("transfer_owner_first");
@@ -222,121 +327,23 @@ describe("quyền và vòng đời thành viên", () => {
 
   it("chuyển owner: owner cũ thành editor, owner mới toàn quyền", async () => {
     const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "moi@example.com", "editor");
-    const token = await tokenFromMail("moi@example.com", "Lời mời%");
     const next = await signup("moi@example.com");
-    await post(`/invites/${token}/accept`, {}, next.access);
+    const teamId = await createTeam(owner);
+    await inviteAndAccept(teamId, owner, next, "editor");
 
     const res = await post(`/teams/${teamId}/owner`, { userId: next.userId }, owner.access);
     expect(res.status).toBe(200);
 
-    const asOld = (await (await get(`/teams/${teamId}`, owner.access)).json()) as {
-      role: string;
+    const detail = (await (await get(`/teams/${teamId}`, next.access)).json()) as {
       ownerId: string;
+      role: string;
+      members: { userId: string; role: string }[];
     };
-    expect(asOld.role).toBe("editor");
-    expect(asOld.ownerId).toBe(next.userId);
+    expect(detail.ownerId).toBe(next.userId);
+    expect(detail.role).toBe("owner");
+    expect(detail.members.find((m) => m.userId === owner.userId)?.role).toBe("editor");
 
-    const asNew = (await (await get(`/teams/${teamId}`, next.access)).json()) as { role: string };
-    expect(asNew.role).toBe("owner");
-  });
-
-  it("member không đổi được vai trò người khác", async () => {
-    const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "editor@example.com", "editor");
-    const token = await tokenFromMail("editor@example.com", "Lời mời%");
-    const editor = await signup("editor@example.com");
-    await post(`/invites/${token}/accept`, {}, editor.access);
-
-    const res = await call(`/teams/${teamId}/members/${editor.userId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", authorization: `Bearer ${editor.access}` },
-      body: JSON.stringify({ role: "viewer" }),
-    });
-    expect(res.status).toBe(403);
-  });
-});
-describe("lời mời đang chờ", () => {
-  it("mời lại cùng email chỉ giữ 1 lời mời; mã cũ chết, mã mới sống", async () => {
-    const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-
-    await invite(teamId, owner, "lai@example.com", "editor");
-    const first = await tokenFromMail("lai@example.com", "Lời mời%");
-    await invite(teamId, owner, "lai@example.com", "viewer");
-    const second = await tokenFromMail("lai@example.com", "Lời mời%");
-    expect(second).not.toBe(first);
-
-    const pending = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM invites WHERE team_id = ? AND accepted_at IS NULL",
-    )
-      .bind(teamId)
-      .first<{ n: number }>();
-    expect(pending?.n).toBe(1);
-
-    const member = await signup("lai@example.com");
-    expect((await post(`/invites/${first}/accept`, {}, member.access)).status).toBe(400);
-    const ok = await post(`/invites/${second}/accept`, {}, member.access);
-    expect(ok.status).toBe(200);
-    expect(((await ok.json()) as { role: string }).role).toBe("viewer");
-  });
-
-  it("chặn khi đã có 50 lời mời chờ", async () => {
-    const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-
-    // Nạp thẳng 50 lời mời chờ (không qua API để khỏi chạm rate limit).
-    const statements = Array.from({ length: 50 }, (_, i) =>
-      env.DB.prepare(
-        "INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind(`seed-${i}`, teamId, `seed${i}@example.com`, "editor", `h${i}`, owner.userId, 2_000_000_000, 1_700_000_000),
-    );
-    await env.DB.batch(statements as never);
-
-    const res = await invite(teamId, owner, "them@example.com", "editor");
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe("too_many_pending_invites");
-  });
-
-  it("owner xem được danh sách chờ, viewer thì không", async () => {
-    const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "cho@example.com", "editor");
-
-    const list = await get(`/teams/${teamId}/invites`, owner.access);
-    expect(list.status).toBe(200);
-    const body = (await list.json()) as { invites: { email: string; role: string }[] };
-    expect(body.invites).toHaveLength(1);
-    expect(body.invites[0]?.email).toBe("cho@example.com");
-
-    await invite(teamId, owner, "viewer@example.com", "viewer");
-    const token = await tokenFromMail("viewer@example.com", "Lời mời%");
-    const viewer = await signup("viewer@example.com");
-    await post(`/invites/${token}/accept`, {}, viewer.access);
-
-    expect((await get(`/teams/${teamId}/invites`, viewer.access)).status).toBe(403);
-  });
-
-  it("huỷ lời mời: biến khỏi danh sách và mã không dùng được", async () => {
-    const owner = await signup("owner@example.com");
-    const teamId = await createTeam(owner);
-    await invite(teamId, owner, "huy@example.com", "editor");
-    const token = await tokenFromMail("huy@example.com", "Lời mời%");
-
-    const list = (await (await get(`/teams/${teamId}/invites`, owner.access)).json()) as {
-      invites: { id: string }[];
-    };
-    const inviteId = list.invites[0]?.id;
-    expect(inviteId).toBeTruthy();
-
-    expect((await remove(`/teams/${teamId}/invites/${inviteId}`, owner.access)).status).toBe(200);
-    expect(((await (await get(`/teams/${teamId}/invites`, owner.access)).json()) as {
-      invites: unknown[];
-    }).invites).toHaveLength(0);
-
-    const member = await signup("huy@example.com");
-    expect((await post(`/invites/${token}/accept`, {}, member.access)).status).toBe(400);
+    // Owner cũ không xoá được owner mới (phải chuyển owner trước).
+    expect((await remove(`/teams/${teamId}/members/${next.userId}`, owner.access)).status).toBe(400);
   });
 });

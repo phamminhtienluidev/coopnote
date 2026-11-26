@@ -31,6 +31,9 @@ describe("cron dọn dữ liệu hết hạn", () => {
         "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
       ).bind("u1", "a@b.c", "x", NOW),
       env.DB.prepare(
+        "INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+      ).bind("u2", "c@d.e", "x", NOW),
+      env.DB.prepare(
         "INSERT INTO auth_tokens (id, user_id, kind, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       ).bind("t-old", "u1", "verify", "h1", NOW - 100 * DAY, NOW),
       env.DB.prepare(
@@ -43,11 +46,11 @@ describe("cron dọn dữ liệu hết hạn", () => {
         NOW,
       ),
       env.DB.prepare(
-        "INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind("i-old", "team1", "x@y.z", "editor", "h3", "u1", NOW - 100 * DAY, NOW),
+        "INSERT INTO invites (id, team_id, invitee_id, role, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).bind("i-old", "team1", "u1", "editor", "u1", NOW - 100 * DAY, NOW),
       env.DB.prepare(
-        "INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind("i-fresh", "team1", "x@y.z", "editor", "h4", "u1", NOW + DAY, NOW),
+        "INSERT INTO invites (id, team_id, invitee_id, role, invited_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).bind("i-fresh", "team1", "u2", "editor", "u1", NOW + DAY, NOW),
     ] as never);
 
     await pruneExpired(env.DB, NOW);
@@ -58,7 +61,7 @@ describe("cron dọn dữ liệu hết hạn", () => {
 
     expect(await count("auth_tokens")).toBe(1);
     expect(await count("invites")).toBe(1);
-    expect(await count("users")).toBe(1);
+    expect(await count("users")).toBe(2);
   });
 
   it("xoá lời mời/token đã dùng từ lâu nhưng còn hạn", async () => {
@@ -76,8 +79,8 @@ describe("cron dọn dữ liệu hết hạn", () => {
         NOW,
       ),
       env.DB.prepare(
-        "INSERT INTO invites (id, team_id, email, role, token_hash, invited_by, expires_at, accepted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind("i-used", "team1", "x@y.z", "editor", "h2", "u1", NOW + 365 * DAY, NOW - 60 * DAY, NOW),
+        "INSERT INTO invites (id, team_id, invitee_id, role, invited_by, expires_at, accepted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind("i-used", "team1", "u1", "editor", "u1", NOW + 365 * DAY, NOW - 60 * DAY, NOW),
     ] as never);
 
     await pruneExpired(env.DB, NOW);
