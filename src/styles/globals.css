@@ -1016,3 +1016,31 @@
   padding-left: 7px;
   border-left: 1px dashed var(--border);
 }
+/* ---------------------------------------------------------------------------
+   Cây ghi chú ở sidebar: mỗi bậc là một container thụt lề + đường kẻ dẫn,
+   để các note cùng cấp luôn thẳng hàng và note con nhìn rõ là bậc trong.
+   --------------------------------------------------------------------------- */
+.tree-level {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: 15px;
+  padding-left: 3px;
+  border-left: 1px solid var(--border);
+}
+
+/* Ô cố định cho mũi tên: nhãn của folder và note cùng bậc thẳng hàng */
+.tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 18px;
+  flex-shrink: 0;
+}

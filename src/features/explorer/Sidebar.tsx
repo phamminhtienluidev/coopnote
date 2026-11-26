@@ -72,8 +72,9 @@ export function Sidebar({
     });
   };
 
-  const renderNodes = (nodes: TreeNode[], depth: number) =>
-    nodes.map((node) => {
+  const renderNodes = (nodes: TreeNode[], depth: number) => (
+    <div className={depth === 0 ? "tree-level" : "tree-children"}>
+      {nodes.map((node) => {
       if (node.kind === "folder") {
         const isCollapsed = collapsed.has(node.id);
         return (
@@ -81,16 +82,16 @@ export function Sidebar({
             <button
               type="button"
               className="row"
-              style={{ paddingLeft: 8 + depth * 12 }}
               aria-expanded={!isCollapsed}
               onClick={() => toggle(node.id)}
             >
-              <ChevronRight
-                size={13}
-                aria-hidden="true"
-                className={clsx("shrink-0 transition-transform", !isCollapsed && "rotate-90")}
-                style={{ color: "var(--muted-fg)" }}
-              />
+              <span className="tree-chevron" aria-hidden="true">
+                <ChevronRight
+                  size={13}
+                  className={clsx("transition-transform", !isCollapsed && "rotate-90")}
+                  style={{ color: "var(--muted-fg)" }}
+                />
+              </span>
               {isCollapsed ? (
                 <Folder size={14} aria-hidden="true" className="shrink-0" />
               ) : (
@@ -111,7 +112,6 @@ export function Sidebar({
         <div key={node.id}>
           <div
             className={clsx("row", active && "active")}
-            style={{ paddingLeft: 8 + depth * 12 }}
             aria-current={active ? "true" : undefined}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -158,7 +158,9 @@ export function Sidebar({
           {hasKids && expanded ? renderNodes(kids, depth + 1) : null}
         </div>
       );
-    });
+      })}
+    </div>
+  );
 
   return (
     <aside className="sidebar" aria-label="Danh sách ghi chú">
