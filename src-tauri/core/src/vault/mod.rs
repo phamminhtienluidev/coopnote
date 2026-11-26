@@ -650,11 +650,11 @@ mod create_note_tests {
         let vault = Vault::open(dir.path()).expect("open");
 
         let first = vault.create_note("Ghi chú mới").expect("tạo 1");
-        assert_eq!(first.path, "ghi-chu-moi.md");
+        assert_eq!(first.path, "ghi-chú-mới.md");
         assert!(first.body.contains("# Ghi chú mới"));
 
         let second = vault.create_note("Ghi chú mới").expect("tạo 2");
-        assert_eq!(second.path, "ghi-chu-moi-2.md", "không được ghi đè");
+        assert_eq!(second.path, "ghi-chú-mới-2.md", "không được ghi đè");
 
         let weird = vault.create_note("a/b\\c:d*e?f").expect("tạo 3");
         assert!(!weird.path.contains('/'), "không được tạo thư mục con");
@@ -665,7 +665,7 @@ mod create_note_tests {
         assert_eq!(weird.path, "a-b-c-d-e-f.md");
 
         let empty = vault.create_note("   ").expect("tạo 4");
-        assert!(empty.path.starts_with("ghi-chu-moi"));
+        assert!(empty.path.starts_with("ghi-chú-mới"), "{}", empty.path);
         assert_ne!(empty.path, first.path);
         assert_ne!(empty.path, second.path);
     }
