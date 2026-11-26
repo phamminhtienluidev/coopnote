@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, LayoutGrid, Moon, PanelLeft, Sun } from "lucide-react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { TopBar, type ViewKind } from "./TopBar";
+import { TabBar, type Tab } from "./TabBar";
 import { Sidebar } from "@/features/explorer/Sidebar";
 import { DocView, type SaveState } from "@/features/editor/DocView";
 import { CommandPalette, type Command } from "@/features/palette/CommandPalette";
@@ -62,6 +63,21 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [indexNotes, setIndexNotes] = useState<number | null>(null);
   const [view, setView] = useState<ViewKind>("doc");
+
+  /** Tab đang mở (Obsidian-style) + tab đang chọn. */
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const tabsRef = useRef<Tab[]>([]);
+  const activeTabRef = useRef<string | null>(null);
+  const writeTabs = (next: Tab[]) => {
+    tabsRef.current = next;
+    setTabs(next);
+  };
+  const writeActiveTab = (id: string | null) => {
+    activeTabRef.current = id;
+    setActiveTabId(id);
+  };
+  const newTabId = () => `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   /** Tăng sau mỗi lần ghi thành công → Table/Kanban nạp lại. */
   const [dataVersion, setDataVersion] = useState(0);
   const [remoteHits, setRemoteHits] = useState<Command[]>([]);
@@ -157,7 +173,11 @@ export function App() {
 
     const t = await ipc.vaultTree();
     setTree(t);
-    setActivePath(collectNotes(t)[0]?.path ?? null);
+    const first = collectNotes(t)[0]?.path ?? null;
+    const firstTab: Tab = { id: `tab-${Date.now().toString(36)}-init`, path: first };
+    writeTabs([firstTab]);
+    writeActiveTab(firstTab.id);
+    setActivePath(first);
     setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
     await refreshGit();
   }, [refreshGit]);
@@ -469,12 +489,31 @@ export function App() {
 
   // Đổi note: ghi nốt thay đổi của note cũ trước khi nạp note mới.
   /** Tạo ghi chú mới rồi mở luôn (nút + trên sidebar, Ctrl N). */
+  /** Đảm bảo note có tab (sau khi tạo / đổi tên note). */
+  const ensureTab = useCallback((path: string) => {
+    const tabsNow = tabsRef.current;
+    const existing = tabsNow.find((tab) => tab.path === path);
+    if (existing) {
+      writeActiveTab(existing.id);
+      return;
+    }
+    const current = tabsNow.find((tab) => tab.id === activeTabRef.current);
+    if (current && current.path === null) {
+      writeTabs(tabsNow.map((tab) => (tab.id === current.id ? { ...tab, path } : tab)));
+      return;
+    }
+    const created: Tab = { id: newTabId(), path };
+    writeTabs([...tabsNow, created]);
+    writeActiveTab(created.id);
+  }, []);
+
   const createNote = useCallback(async (parent?: string) => {
     try {
       await flush();
       const created = await ipc.noteCreate("Ghi chú mới", parent);
       setDoc(created);
       setActivePath(created.path);
+      ensureTab(created.path);
       baseHash.current = created.hash ?? null;
       conflictRef.current = false;
       dirty.current = false;
@@ -487,7 +526,7 @@ export function App() {
     } catch (err) {
       setSaveError(errInfo(err).message);
     }
-  }, [flush, refreshTree]);
+  }, [flush, refreshTree, ensureTab]);
 
   /** Lưu tên mới: đổi file + H1 + thư mục con, rồi mở note mới. */
   const submitRename = useCallback(async () => {
@@ -500,6 +539,20 @@ export function App() {
       setRenameTarget(null);
       setDoc(renamed);
       setActivePath(renamed.path);
+      // Tab đang mở trỏ tới path cũ (kể cả note con trong thư mục bị đổi tên).
+      const oldFolder = target.path.replace(/\.md$/i, "");
+      const newFolder = renamed.path.replace(/\.md$/i, "");
+      writeTabs(
+        tabsRef.current.map((tab) => {
+          if (!tab.path) return tab;
+          if (tab.path === target.path) return { ...tab, path: renamed.path };
+          if (tab.path.startsWith(oldFolder + "/")) {
+            return { ...tab, path: newFolder + tab.path.slice(oldFolder.length) };
+          }
+          return tab;
+        }),
+      );
+      ensureTab(renamed.path);
       baseHash.current = renamed.hash ?? null;
       dirty.current = false;
       pending.current = null;
@@ -511,7 +564,7 @@ export function App() {
     } catch (err) {
       setSaveError(errInfo(err).message);
     }
-  }, [renameTarget, refreshTree]);
+  }, [renameTarget, refreshTree, ensureTab]);
 
   /** Xoá note khỏi đĩa (kèm note con). Nếu đang mở chính nó thì đóng editor. */
   const submitDelete = useCallback(async () => {
@@ -522,19 +575,30 @@ export function App() {
       setDeleteTarget(null);
 
       const folder = target.path.replace(/\.md$/i, "");
-      const wasOpen =
-        activePath === target.path ||
-        (activePath !== null && activePath.startsWith(folder + "/"));
-      if (wasOpen) {
-        setDoc(null);
-        setActivePath(null);
-        baseHash.current = null;
-        dirty.current = false;
-        pending.current = null;
-        conflictRef.current = false;
-        setSaveState("idle");
-        setSaveError(null);
-        setLoadError(null);
+      const gone = (path: string | null) =>
+        path !== null && (path === target.path || path.startsWith(folder + "/"));
+
+      // Đóng mọi tab của note bị xoá (và note con của nó).
+      const remaining = tabsRef.current.filter((tab) => !gone(tab.path));
+      const activeGone = gone(activePath);
+      writeTabs(remaining);
+      if (activeGone) {
+        const neighbor = remaining[remaining.length - 1] ?? null;
+        if (neighbor) {
+          writeActiveTab(neighbor.id);
+          setActivePath(neighbor.path);
+        } else {
+          writeActiveTab(null);
+          setActivePath(null);
+          setDoc(null);
+          baseHash.current = null;
+          dirty.current = false;
+          pending.current = null;
+          conflictRef.current = false;
+          setSaveState("idle");
+          setSaveError(null);
+          setLoadError(null);
+        }
       }
 
       await refreshTree();
@@ -557,6 +621,12 @@ export function App() {
     walk(tree);
     return out;
   }, [tree]);
+
+  /** Set path note — TabBar dùng để biết đoạn breadcrumb nào bấm được. */
+  const notePathSet = useMemo(
+    () => new Set(noteOptions.map((note) => note.path)),
+    [noteOptions],
+  );
 
   const linkCandidates = useMemo(() => {
     if (!linkTarget) return [];
@@ -620,14 +690,89 @@ export function App() {
     [flush, activePath, refreshTree],
   );
 
+  /** Mở note trong tab: dùng tab đang trống, tab có sẵn, hoặc tạo tab mới. */
   const openNote = useCallback(
     (path: string) => {
-      if (path === activePath) return;
+      const tabsNow = tabsRef.current;
+      const existing = tabsNow.find((tab) => tab.path === path);
+      if (existing) {
+        if (existing.id === activeTabRef.current && view === "doc") return;
+        void flush();
+        writeActiveTab(existing.id);
+        setActivePath(path);
+        setView("doc");
+        return;
+      }
+      if (path === activePath && view === "doc") return;
       void flush();
+
+      const current = tabsNow.find((tab) => tab.id === activeTabRef.current);
+      if (current && current.path === null) {
+        writeTabs(tabsNow.map((tab) => (tab.id === current.id ? { ...tab, path } : tab)));
+      } else {
+        const created: Tab = { id: newTabId(), path };
+        writeTabs([...tabsNow, created]);
+        writeActiveTab(created.id);
+      }
       setActivePath(path);
+      setView("doc");
     },
-    [activePath, flush],
+    [activePath, view, flush],
   );
+
+  /** Chọn tab; tab trống hiện màn "chưa chọn ghi chú". */
+  const selectTab = useCallback(
+    (id: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab) return;
+      if (tab.id === activeTabRef.current && view === "doc") return;
+      void flush();
+      writeActiveTab(id);
+      setActivePath(tab.path);
+      setView("doc");
+    },
+    [view, flush],
+  );
+
+  /** Đóng tab; đóng tab đang chọn thì nhảy sang tab bên cạnh. */
+  const closeTab = useCallback(
+    (id: string) => {
+      const tabsNow = tabsRef.current;
+      const index = tabsNow.findIndex((tab) => tab.id === id);
+      if (index < 0) return;
+
+      const wasActive = activeTabRef.current === id;
+      const next = tabsNow.filter((tab) => tab.id !== id);
+      writeTabs(next);
+      if (!wasActive) return;
+
+      void flush();
+      const neighbor = next[index] ?? next[index - 1] ?? null;
+      if (neighbor) {
+        writeActiveTab(neighbor.id);
+        setActivePath(neighbor.path);
+      } else {
+        writeActiveTab(null);
+        setActivePath(null);
+        setDoc(null);
+      }
+    },
+    [flush],
+  );
+
+  /** Mở tab trống (nút +). */
+  const newTab = useCallback(() => {
+    void flush();
+    const created: Tab = { id: newTabId(), path: null };
+    writeTabs([...tabsRef.current, created]);
+    writeActiveTab(created.id);
+    setActivePath(null);
+    setDoc(null);
+    setLoadError(null);
+    setSaveError(null);
+    setView("doc");
+  }, [flush]);
+
 
   useEffect(() => {
     if (!activePath) return;
@@ -716,6 +861,13 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "n") {
         e.preventDefault();
         void createNote();
+      } else if (mod && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        newTab();
+      } else if (mod && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        const openTabId = activeTabRef.current;
+        if (openTabId) closeTab(openTabId);
       } else if (e.key === "F2" && activePath) {
         e.preventDefault();
         const title =
@@ -727,7 +879,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [flush]);
+  }, [flush, createNote, newTab, closeTab, activePath]);
 
   const notes = useMemo(() => collectNotes(tree), [tree]);
 
@@ -901,8 +1053,19 @@ export function App() {
         />
 
         <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
+          <TabBar
+            tabs={tabs}
+            activeTabId={activeTabId}
+            activePath={activePath}
+            view={view}
+            notePaths={notePathSet}
+            onSelectTab={selectTab}
+            onCloseTab={closeTab}
+            onNewTab={newTab}
+            onShowLinks={() => setView("links")}
+            onOpenNote={openNote}
+          />
           <TopBar
-            path={activePath}
             theme={theme}
             view={view}
             onChangeView={setView}

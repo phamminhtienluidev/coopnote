@@ -1,9 +1,8 @@
-import { Columns3, FileText, Moon, Network, PanelLeft, Settings as SettingsIcon, Sun, Table2 } from "lucide-react";
+import { Columns3, FileText, Moon, PanelLeft, Settings as SettingsIcon, Sun, Table2 } from "lucide-react";
 
 export type ViewKind = "doc" | "table" | "kanban" | "links";
 
 interface Props {
-  path: string | null;
   theme: "light" | "dark";
   view: ViewKind;
   onChangeView: (view: ViewKind) => void;
@@ -16,11 +15,9 @@ const VIEWS: Array<{ id: ViewKind; label: string; icon: typeof FileText }> = [
   { id: "doc", label: "Tài liệu", icon: FileText },
   { id: "table", label: "Bảng", icon: Table2 },
   { id: "kanban", label: "Kanban", icon: Columns3 },
-  { id: "links", label: "Liên kết", icon: Network },
 ];
 
 export function TopBar({
-  path,
   theme,
   view,
   onChangeView,
@@ -28,8 +25,6 @@ export function TopBar({
   onToggleTheme,
   onOpenSettings,
 }: Props) {
-  const parts = path ? path.split("/") : [];
-
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
       <button
@@ -43,24 +38,7 @@ export function TopBar({
         <PanelLeft size={15} aria-hidden="true" />
       </button>
 
-      <nav aria-label="Đường dẫn" className="min-w-0 flex-1">
-        <ol className="flex items-center gap-1.5 truncate font-mono text-[11.5px]" style={{ color: "var(--muted-fg)" }}>
-          {parts.length === 0 ? (
-            <li>chưa mở ghi chú</li>
-          ) : (
-            parts.map((part, i) => (
-              <li key={`${part}-${i}`} className="flex items-center gap-1.5">
-                {i > 0 ? (
-                  <span aria-hidden="true" style={{ opacity: 0.5 }}>
-                    /
-                  </span>
-                ) : null}
-                <span className={i === parts.length - 1 ? "text-foreground" : undefined}>{part}</span>
-              </li>
-            ))
-          )}
-        </ol>
-      </nav>
+      <div className="flex-1" />
 
       <div
         className="flex items-center gap-0.5 rounded-[6px] border p-0.5"

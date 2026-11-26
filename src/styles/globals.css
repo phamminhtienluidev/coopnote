@@ -1044,3 +1044,144 @@
   height: 18px;
   flex-shrink: 0;
 }
+/* ---------------------------------------------------------------------------
+   Thanh tab (Obsidian-style) + breadcrumb đường dẫn
+   --------------------------------------------------------------------------- */
+.tabbar-wrap {
+  flex-shrink: 0;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+}
+
+.tabbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 6px;
+}
+
+.tablist {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 28px;
+  min-width: 84px;
+  max-width: 220px;
+  padding: 0 4px 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: var(--muted-fg);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.tab:hover {
+  background: color-mix(in oklab, var(--muted-fg) 8%, transparent);
+  color: var(--fg);
+}
+.tab[aria-selected="true"] {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted-fg);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.tab:hover .tab-close,
+.tab[aria-selected="true"] .tab-close {
+  opacity: 1;
+}
+.tab-close:hover {
+  background: color-mix(in oklab, var(--muted-fg) 18%, transparent);
+  color: var(--fg);
+}
+
+.tabbar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+.tabbar-links {
+  height: 26px;
+  padding: 0 8px;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  color: var(--muted-fg);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.breadcrumb-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.breadcrumb button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.breadcrumb button:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.breadcrumb-last {
+  color: var(--fg);
+}
+
+.breadcrumb-sep {
+  opacity: 0.45;
+}
