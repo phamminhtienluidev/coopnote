@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          # Node 24: `node:sqlite` không cần flag (test harness D1 dùng nó).
+          # Node 24: `node:sqlite` không cần flag (adapter SQLite dùng nó).
           node-version: 24
           cache: npm
           cache-dependency-path: backend/package-lock.json

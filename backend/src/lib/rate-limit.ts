@@ -1,3 +1,4 @@
+import type { Db } from "../db/types";
 import { nowSec } from "../env";
 
 export interface RateResult {
@@ -12,7 +13,7 @@ export interface RateResult {
  * `key` nên gồm cả loại hành động + IP/email, ví dụ `login:ip:1.2.3.4`.
  */
 export async function checkRateLimit(
-  db: D1Database,
+  db: Db,
   key: string,
   limit: number,
   windowSeconds: number,
@@ -40,7 +41,7 @@ export async function checkRateLimit(
 }
 
 /** Dọn cửa sổ cũ — gọi định kỳ bằng cron, không cần cho request. */
-export async function pruneRateLimits(db: D1Database, olderThanSeconds: number): Promise<void> {
+export async function pruneRateLimits(db: Db, olderThanSeconds: number): Promise<void> {
   await db
     .prepare("DELETE FROM rate_limits WHERE window_start < ?")
     .bind(nowSec() - olderThanSeconds)

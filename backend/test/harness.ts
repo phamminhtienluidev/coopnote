@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { applyMigrations } from "../src/db/migrate";
 import { openSqlite } from "../src/db/sqlite";
 import type { Env } from "../src/env";
-import { app } from "../src/index";
+import { app } from "../src/app";
 
 /**
  * Test chạy trên **adapter SQLite production** (`src/db/sqlite.ts`), không còn

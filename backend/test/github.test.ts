@@ -68,7 +68,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function stubGithub(handler: (url: string, init: RequestInit | undefined) => Response) {
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     return handler(String(input), init);
   }));
 }

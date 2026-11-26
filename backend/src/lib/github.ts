@@ -31,9 +31,12 @@ export interface CreatedRepo {
   html_url: string;
 }
 
+/** Kiểu khoá mà jose trả về (WebCrypto CryptoKey) — không cần type DOM. */
+type SigningKey = Awaited<ReturnType<typeof importPKCS8>>;
+
 interface KeyCache {
   pem: string;
-  key: CryptoKey;
+  key: SigningKey;
 }
 
 let keyCache: KeyCache | null = null;

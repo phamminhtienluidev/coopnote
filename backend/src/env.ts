@@ -1,5 +1,7 @@
+import type { Db } from "./db/types";
+
 export interface Env {
-  DB: D1Database;
+  DB: Db;
   /** HS256 secret — `wrangler secret put AUTH_SECRET` */
   AUTH_SECRET: string;
   ENVIRONMENT?: string;

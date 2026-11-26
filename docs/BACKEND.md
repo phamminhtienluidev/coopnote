@@ -39,7 +39,7 @@ Mở app → BẮT BUỘC đăng nhập (email + mật khẩu)
 Client **push/pull trực tiếp** lên GitHub bằng token backend cấp — backend không proxy git
 (không thành điểm nghẽn, giữ được tính offline sau khi đã clone).
 
-## 4. Data model (D1 / SQLite)
+## 4. Data model (SQLite)
 
 ```sql
 users(id TEXT PK, email TEXT UNIQUE COLLATE NOCASE, email_verified_at INT NULL,
@@ -107,7 +107,7 @@ Webhook cần: `installation`, `installation_repositories` (xử lý uninstall �
 | Refresh token | random 32B, **chỉ lưu hash**; rotate mỗi lần dùng; reuse → revoke |
 | Access token | JWT 15 phút, `sub` + `sid`, ký server |
 | Verify/reset/invite | token random, lưu hash, 1 lần, có hạn |
-| Rate limit | login/register/forgot theo IP + email (KV hoặc D1 counter) |
+| Rate limit | login/register/forgot theo IP + email (bảng counter trong DB) |
 | Enumeration | login sai & email không tồn tại trả cùng lỗi; forgot luôn 200 |
 | Token GitHub | installation token ≤ 1h, `repositories: [repo]`, không lưu DB |
 | App private key | secret của platform (Workers Secret / env trên VPS), rotate được |
@@ -118,7 +118,7 @@ Webhook cần: `installation`, `installation_repositories` (xử lý uninstall �
 
 | # | Câu hỏi | Ảnh hưởng |
 |---|---|---|
-| B1 | Backend viết bằng **TypeScript (Cloudflare Workers)** hay **Rust (axum + VPS/Fly)**? | TS: $0, nhanh, nhưng thêm ngôn ngữ. Rust: đồng bộ stack, ~$5/tháng, tự vận hành |
+| B1 | Backend viết bằng **TypeScript (Cloudflare Workers)** hay **Rust (axum + VPS/Fly)**? <br>**Đã chốt lại 2026-11-26: TypeScript + Node 24 + SQLite** (ADR-022) — Workers không chạy được Argon2id | TS: $0, nhanh, nhưng thêm ngôn ngữ. Rust: đồng bộ stack, ~$5/tháng, tự vận hành |
 | B2 | Verify email có chặn dùng app không? (khuyến nghị: không chặn, chỉ chặn tạo team) | UX đăng ký |
 | B3 | Invite theo email bắt buộc đúng email, hay cho phép link mở cho bất kỳ ai? | Rò rỉ link |
 | B4 | Owner mất GitHub (revoke app) → team chuyển sang local-only hay chặn? | Xử lý lỗi |

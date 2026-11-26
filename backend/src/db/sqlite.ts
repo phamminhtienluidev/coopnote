@@ -1,27 +1,20 @@
 import { DatabaseSync } from "node:sqlite";
+import type { Db, DbMeta, DbStatement } from "./types";
 
 /**
- * Adapter D1 → SQLite thật của Node (`node:sqlite`).
+ * Adapter SQLite thật của Node (`node:sqlite`) cho interface `Db`.
  *
- * Vì sao cần: backend viết cho Cloudflare D1 (`prepare/bind/first/all/run/batch/exec`).
- * Để chạy được trên VPS/máy dev mà **không sửa một dòng route nào**, lớp này giả
- * lập đúng phần API mà app dùng.
+ * Route/middleware trước đây viết cho Cloudflare D1 (`prepare/bind/first/all/run/batch/exec`);
+ * lớp này triển khai đúng phần API đó nên **không route nào phải sửa** khi đổi runtime.
  *
- * Khác biệt có chủ ý so với bản test cũ:
- * - `batch()` chạy trong **một transaction thật** (D1 cũng vậy). Bản cũ chạy
- *   từng câu rời nhau → statement thứ 2 lỗi thì statement 1 đã ghi.
- * - Bật `PRAGMA foreign_keys = ON` (D1 bật sẵn; SQLite mặc định TẮT) để test
- *   phát hiện được lỗi khoá ngoại thay vì che mất.
- * - `undefined` khi bind → NULL (giống D1), boolean → 0/1.
+ * Các điểm cần đúng ngữ nghĩa:
+ * - `batch()` chạy trong **một transaction** (sai một câu là huỷ hết) — dùng cho chuyển owner,
+ *   thu hồi họ refresh token, webhook.
+ * - `PRAGMA foreign_keys = ON`: D1 bật sẵn, SQLite mặc định TẮT.
+ * - `undefined` khi bind → NULL, boolean → 0/1 (giống D1).
  */
 
 type SqlValue = string | number | bigint | null | Uint8Array;
-
-export interface D1Meta {
-  changes: number;
-  last_row_id: number;
-  duration: number;
-}
 
 function toSqlValue(value: unknown): SqlValue {
   if (value === undefined) return null;
@@ -30,14 +23,14 @@ function toSqlValue(value: unknown): SqlValue {
   return value as SqlValue;
 }
 
-class SqliteStatement {
+class SqliteStatement implements DbStatement {
   constructor(
     private readonly db: DatabaseSync,
     readonly sql: string,
     private readonly params: unknown[] = [],
   ) {}
 
-  bind(...values: unknown[]): SqliteStatement {
+  bind(...values: unknown[]): DbStatement {
     return new SqliteStatement(this.db, this.sql, values);
   }
 
@@ -53,7 +46,7 @@ class SqliteStatement {
   async all<T = Record<string, unknown>>(): Promise<{
     results: T[];
     success: true;
-    meta: D1Meta;
+    meta: DbMeta;
   }> {
     const started = performance.now();
     const results = this.db.prepare(this.sql).all(...this.params.map(toSqlValue)) as T[];
@@ -64,7 +57,7 @@ class SqliteStatement {
     };
   }
 
-  async run(): Promise<{ success: true; meta: D1Meta }> {
+  async run(): Promise<{ success: true; meta: DbMeta }> {
     const started = performance.now();
     const info = this.db.prepare(this.sql).run(...this.params.map(toSqlValue));
     return {
@@ -77,7 +70,6 @@ class SqliteStatement {
     };
   }
 
-  /** D1 trả mảng các mảng giá trị; chỉ implement vì đủ dùng, không route nào cần. */
   async raw<T = unknown>(): Promise<T[][]> {
     const rows = this.db.prepare(this.sql).all(...this.params.map(toSqlValue)) as Record<
       string,
@@ -87,22 +79,18 @@ class SqliteStatement {
   }
 }
 
-export class SqliteD1 {
+export class SqliteDb implements Db {
   constructor(private readonly db: DatabaseSync) {}
 
-  prepare(sql: string): SqliteStatement {
+  prepare(sql: string): DbStatement {
     return new SqliteStatement(this.db, sql);
   }
 
-  /**
-   * D1: tất cả statement trong một transaction, sai một câu là huỷ hết.
-   * Route dựa vào đây: chuyển owner team, thu hồi họ refresh token, webhook.
-   */
-  async batch(statements: SqliteStatement[]): Promise<{ success: true; meta: D1Meta }[]> {
+  async batch(statements: DbStatement[]): Promise<{ success: true; meta: DbMeta }[]> {
     if (statements.length === 0) return [];
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const results: { success: true; meta: D1Meta }[] = [];
+      const results: { success: true; meta: DbMeta }[] = [];
       for (const statement of statements) results.push(await statement.run());
       this.db.exec("COMMIT");
       return results;
@@ -124,7 +112,7 @@ export class SqliteD1 {
 
 export interface OpenedDatabase {
   /** Dùng cho app (route/middleware). */
-  readonly db: D1Database;
+  readonly db: Db;
   /** Dùng cho migration, backup, kiểm tra — không đưa vào route. */
   readonly raw: DatabaseSync;
   readonly path: string;
@@ -142,5 +130,5 @@ export function openSqlite(path: string): OpenedDatabase {
     raw.exec("PRAGMA journal_mode = WAL");
     raw.exec("PRAGMA synchronous = NORMAL");
   }
-  return { db: new SqliteD1(raw) as unknown as D1Database, raw, path };
+  return { db: new SqliteDb(raw), raw, path };
 }

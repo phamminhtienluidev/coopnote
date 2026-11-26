@@ -1,11 +1,14 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
-import { scheduled } from "./jobs/prune";
 import auth from "./routes/auth";
+import github from "./routes/github";
 import me from "./routes/me";
 import teams from "./routes/teams";
-import github from "./routes/github";
 
+/**
+ * Toàn bộ API. Tách khỏi entrypoint để dùng chung: `src/server.ts` (Node) gọi
+ * `app.fetch(request, env)` — không còn entrypoint Workers.
+ */
 export const app = new Hono<AppEnv>();
 
 app.get("/healthz", (c) => c.json({ ok: true, service: "coopnote-api" }));
@@ -22,11 +25,3 @@ app.onError((err, c) => {
   console.error("api_error", { name: err.name, message: err.message });
   return c.json({ error: "internal" }, 500);
 });
-
-export default {
-  fetch: (request: Request, env: AppEnv["Bindings"], ctx: ExecutionContext) =>
-    app.fetch(request, env, ctx),
-  scheduled: (_event: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) => {
-    ctx.waitUntil(scheduled(env));
-  },
-};

@@ -67,7 +67,7 @@ rồi mint token. Với **Organization**, tạo tự động vẫn chạy (`POST
 | # | Việc | Ghi chú |
 |---|---|---|
 | 1 | Client Rust: dùng token để clone/pull/push (`git2` credential) + conflict UI | **M7** |
-| 2 | Set 4 secret trên Worker: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_SLUG` | `docs/DEPLOY.md` |
+| 2 | Set 4 biến môi trường: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_SLUG` | `docs/DEPLOY-VPS.md` |
 | 3 | Webhook URL sau deploy (App → General → Webhook) | deploy |
 
 ## UI đã có (TeamPanel → mục GitHub)

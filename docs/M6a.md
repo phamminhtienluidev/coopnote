@@ -66,7 +66,7 @@ owner tự rời → 400 `transfer_owner_first`; chuyển owner đúng; member k
 
 Đã bổ sung: giới hạn **50 lời mời chờ/team**, mời lại cùng email thì **cập nhật** lời mời cũ (không
 tạo 2 mã cùng sống), `GET /teams/:id/invites` + `DELETE .../invites/:id` (huỷ), UI hiện danh sách
-chờ; cron dọn invite/token hết hạn (`src/jobs/prune.ts`). Hướng dẫn deploy: `docs/DEPLOY.md`.
+chờ; cron dọn invite/token hết hạn (`src/jobs/prune.ts`). Hướng dẫn deploy: `docs/DEPLOY-VPS.md`.
 
 ## Ghi chú thiết kế
 

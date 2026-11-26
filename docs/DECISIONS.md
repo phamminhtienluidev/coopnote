@@ -337,7 +337,7 @@ Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client 
   ⚠️ **Sai — đính chính 2026-11-26:** 16 test đó chạy trên **Node**, không phải workerd. Trên
   Workers thật, `hash-wasm` ném `CompileError: WebAssembly.compile(): Wasm code generation
   disallowed by embedder` → mọi request auth trả **1101**. Workers **cấm compile WASM từ bytes**;
-  WASM phải import như module lúc build. Xem ADR-022 và `docs/DEPLOY.md` mục 9.
+  WASM phải import như module lúc build. Xem ADR-022.
 
 **Hệ quả / rủi ro chấp nhận:**
 - Repo có thêm một ngôn ngữ (TS) bên cạnh Rust — chấp nhận để đổi lấy vận hành bằng 0.

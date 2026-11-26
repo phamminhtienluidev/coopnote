@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { applyMigrations } from "./db/migrate";
 import { openSqlite } from "./db/sqlite";
 import type { Env } from "./env";
-import { app } from "./index";
+import { app } from "./app";
 import { scheduled } from "./jobs/prune";
 
 /**

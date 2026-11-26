@@ -1,3 +1,4 @@
+import type { Db } from "../db/types";
 import { nowSec, type Env } from "../env";
 
 /**
@@ -6,7 +7,7 @@ import { nowSec, type Env } from "../env";
  * Không trả số liệu: D1 batch không đảm bảo trả `changes` giống nhau giữa
  * local và production, nên test kiểm tra trạng thái DB sau khi chạy.
  */
-export async function pruneExpired(db: D1Database, now = nowSec()): Promise<void> {
+export async function pruneExpired(db: Db, now = nowSec()): Promise<void> {
   const day = 24 * 3600;
   await db.batch([
     // Cửa sổ rate limit cũ hơn 1 ngày: không còn tác dụng chặn.
