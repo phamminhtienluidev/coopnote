@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, FileText, Folder, FolderOpen, Plus, Search } from "lucide-react";
 import type { TreeNode } from "@/lib/types";
 import clsx from "clsx";
@@ -11,6 +11,10 @@ interface SidebarProps {
   onOpenPalette: () => void;
   onOpenVault: () => void;
   onCreateNote: () => void;
+  /** Tạo note con của note này (Notion-style: thư mục cùng tên). */
+  onCreateChild: (path: string) => void;
+  /** Đổi tên (file + H1 + thư mục con). */
+  onRename: (path: string, title: string) => void;
 }
 
 function countNotes(nodes: TreeNode[]): number {
@@ -28,8 +32,26 @@ export function Sidebar({
   onOpenPalette,
   onOpenVault,
   onCreateNote,
+  onCreateChild,
+  onRename,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; path: string; name: string } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", close);
+    };
+  }, [menu]);
   const total = useMemo(() => countNotes(tree), [tree]);
 
   const toggle = (id: string) => {
@@ -73,19 +95,53 @@ export function Sidebar({
       }
 
       const active = node.path === activePath;
+      const kids = node.children ?? [];
+      const hasKids = kids.length > 0;
+      const expanded = !collapsed.has(node.id);
       return (
-        <button
-          key={node.id}
-          type="button"
-          className="row"
-          style={{ paddingLeft: 8 + depth * 12 }}
-          aria-current={active ? "true" : undefined}
-          onClick={() => onOpenNote(node.path)}
-        >
-          <span className="row-mark" aria-hidden="true" />
-          <FileText size={14} aria-hidden="true" className="shrink-0" />
-          <span className="truncate">{node.name}</span>
-        </button>
+        <div key={node.id}>
+          <div
+            className={clsx("row", active && "active")}
+            style={{ paddingLeft: 8 + depth * 12 }}
+            aria-current={active ? "true" : undefined}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ x: e.clientX, y: e.clientY, path: node.path, name: node.name });
+            }}
+          >
+            {hasKids ? (
+              <button
+                type="button"
+                className="btn"
+                data-size="icon"
+                style={{ width: 16, height: 18, padding: 0 }}
+                aria-label={expanded ? "Thu gọn note con" : "Mở note con"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggle(node.id);
+                }}
+              >
+                <ChevronRight
+                  size={12}
+                  aria-hidden="true"
+                  className={clsx("transition-transform", expanded && "rotate-90")}
+                />
+              </button>
+            ) : (
+              <span style={{ width: 16, flexShrink: 0 }} aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+              onClick={() => onOpenNote(node.path)}
+              onDoubleClick={() => onRename(node.path, node.name)}
+            >
+              <FileText size={14} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{node.name}</span>
+            </button>
+          </div>
+          {hasKids && expanded ? renderNodes(kids, depth + 1) : null}
+        </div>
       );
     });
 
@@ -161,6 +217,42 @@ export function Sidebar({
         <div>Markdown là nguồn sự thật</div>
         <div>Index dựng lại được bất cứ lúc nào</div>
       </div>
+      {menu ? (
+        <div
+          className="palette"
+          style={{
+            position: "fixed",
+            left: menu.x,
+            top: menu.y,
+            zIndex: 60,
+            padding: 4,
+            minWidth: 190,
+            fontSize: 12.5,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="row w-full"
+            onClick={() => {
+              onRename(menu.path, menu.name);
+              setMenu(null);
+            }}
+          >
+            Đổi tên
+          </button>
+          <button
+            type="button"
+            className="row w-full"
+            onClick={() => {
+              onCreateChild(menu.path);
+              setMenu(null);
+            }}
+          >
+            Tạo ghi chú con
+          </button>
+        </div>
+      ) : null}
     </aside>
   );
 }

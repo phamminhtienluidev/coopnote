@@ -93,8 +93,17 @@ export const ipc = {
     return isTauri() ? invoke("note_read", { path }) : Promise.resolve(mockNote(path));
   },
 
-  noteCreate(title?: string): Promise<NoteDoc> {
-    return isTauri() ? invoke("note_create", { title: title ?? null }) : Promise.resolve(mockCreateNote(title));
+  noteCreate(title?: string, parent?: string): Promise<NoteDoc> {
+    return isTauri()
+      ? invoke("note_create", { title: title ?? null, parent: parent ?? null })
+      : Promise.resolve(mockCreateNote(title));
+  },
+
+  /** Đổi tên: file, thư mục con cùng tên (nếu có), và dòng H1. */
+  noteRename(path: string, title: string): Promise<NoteDoc> {
+    return isTauri()
+      ? invoke("note_rename", { path, title })
+      : Promise.resolve({ ...mockCreateNote(title), path });
   },
 
   noteSave(path: string, note: NoteUpdate): Promise<SaveResult> {

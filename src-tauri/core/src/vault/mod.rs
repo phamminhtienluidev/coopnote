@@ -45,7 +45,7 @@ pub struct SaveResult {
     pub hash: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeKind {
     Folder,
@@ -156,36 +156,146 @@ impl Vault {
         })
     }
 
-    /// Đọc note để index: bỏ toàn bộ bước comrak → nhanh hơn nhiều khi quét 10k file.
-    /// Tạo ghi chú mới ở gốc vault, **không ghi đè** file đang có.
+    /// Tạo ghi chú mới, **không ghi đè** file đang có.
     ///
-    /// `title` dùng làm tiêu đề H1 và tên file. Ký tự không hợp lệ trên Windows
-    /// (`<>:"/\|?*` và ký tự điều khiển) bị thay bằng `-`.
-    pub fn create_note(&self, title: &str) -> Result<NoteDoc> {
-        let trimmed = title.trim();
-        let title = if trimmed.is_empty() {
-            "Ghi chú mới"
-        } else {
-            trimmed
-        };
+    /// - `parent = None` → tạo ở gốc vault.
+    /// - `parent = "A.md"` → tạo trong thư mục `A/` (note con của A).
+    /// - `parent = "folder"` → tạo trong thư mục đó.
+    ///
+    /// `title` dùng làm tiêu đề H1 và tên file; ký tự không hợp lệ bị thay bằng `-`.
+    pub fn create_note(&self, title: &str, parent: Option<&str>) -> Result<NoteDoc> {
+        let title = normalize_title(title);
         let slug = note_slug(title);
 
-        let mut rel = format!("{slug}.md");
+        let dir = match parent.map(|p| p.trim_matches('/')) {
+            None | Some("") => String::new(),
+            Some(path) => {
+                let path = path
+                    .strip_suffix(".md")
+                    .or_else(|| path.strip_suffix(".MD"))
+                    .unwrap_or(path);
+                if path
+                    .split('/')
+                    .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+                {
+                    return Err(AppError::InvalidPath(format!(
+                        "thư mục không hợp lệ: {path}"
+                    )));
+                }
+                path.to_string()
+            }
+        };
+
+        let base = if dir.is_empty() {
+            self.root().to_path_buf()
+        } else {
+            fs::resolve_in_root(&self.root, &dir)?
+        };
+        std::fs::create_dir_all(&base)?;
+
+        let mut file = format!("{slug}.md");
         let mut suffix = 2;
-        while self.root().join(&rel).exists() {
+        while base.join(&file).exists() {
             if suffix > 999 {
                 return Err(AppError::InvalidInput(
-                    "quá nhiều ghi chú cùng tên trong vault".into(),
+                    "quá nhiều ghi chú cùng tên trong thư mục".into(),
                 ));
             }
-            rel = format!("{slug}-{suffix}.md");
+            file = format!("{slug}-{suffix}.md");
             suffix += 1;
         }
 
+        let rel = if dir.is_empty() {
+            file.clone()
+        } else {
+            format!("{dir}/{file}")
+        };
         let content = format!("# {title}\n\n");
-        fs::atomic_write(&self.root().join(&rel), content.as_bytes())?;
+        fs::atomic_write(&base.join(&file), content.as_bytes())?;
         self.read(&rel)
     }
+
+    /// Đổi tên note: đổi tên file, đổi **thư mục con cùng tên** (nếu có), và thay
+    /// dòng H1 đầu tiên (nếu có) bằng tiêu đề mới.
+    pub fn rename_note(&self, rel: &str, new_title: &str) -> Result<NoteDoc> {
+        let doc = self.read(rel)?;
+        let title = normalize_title(new_title);
+        let slug = note_slug(title);
+
+        let (parent, old_file) = match rel.rsplit_once('/') {
+            Some((p, n)) => (p.to_string(), n.to_string()),
+            None => (String::new(), rel.to_string()),
+        };
+        let old_stem = old_file
+            .strip_suffix(".md")
+            .or_else(|| old_file.strip_suffix(".MD"))
+            .unwrap_or(&old_file)
+            .to_string();
+
+        let base = if parent.is_empty() {
+            self.root().to_path_buf()
+        } else {
+            fs::resolve_in_root(&self.root, &parent)?
+        };
+
+        let mut new_file = format!("{slug}.md");
+        let mut suffix = 2;
+        while new_file != old_file && base.join(&new_file).exists() {
+            if suffix > 999 {
+                return Err(AppError::InvalidInput(
+                    "quá nhiều ghi chú cùng tên trong thư mục".into(),
+                ));
+            }
+            new_file = format!("{slug}-{suffix}.md");
+            suffix += 1;
+        }
+
+        let new_stem = new_file
+            .trim_end_matches(".md")
+            .trim_end_matches(".MD")
+            .to_string();
+        let old_dir = base.join(&old_stem);
+        let new_dir = base.join(&new_stem);
+        if old_dir.is_dir() {
+            if new_dir.exists() && new_dir != old_dir {
+                return Err(AppError::InvalidInput(format!(
+                    "đã có thư mục \"{new_stem}\" trong vault"
+                )));
+            }
+            if new_dir != old_dir {
+                std::fs::rename(&old_dir, &new_dir)?;
+            }
+        }
+
+        if new_file != old_file {
+            std::fs::rename(base.join(&old_file), base.join(&new_file))?;
+        }
+
+        let new_rel = if parent.is_empty() {
+            new_file.clone()
+        } else {
+            format!("{parent}/{new_file}")
+        };
+
+        // Đổi H1 ở dòng đầu (nếu có) — người dùng chọn "đổi cả tiêu đề".
+        let body = if doc.body.trim_start().starts_with("# ") {
+            match doc.body.split_once('\n') {
+                Some((first, rest)) if first.trim_start().starts_with("# ") => {
+                    format!("# {title}\n{rest}")
+                }
+                _ => format!("# {title}\n"),
+            }
+        } else {
+            doc.body.clone()
+        };
+        if body != doc.body {
+            self.save_note(&new_rel, doc.frontmatter.as_deref(), &body)?;
+        }
+
+        self.read(&new_rel)
+    }
+
+    /// Đọc note để index: bỏ toàn bộ bước comrak → nhanh hơn nhiều khi quét 10k file.
 
     pub fn read_for_index(&self, rel: &str) -> Result<IndexNote> {
         let (_abs, _raw, parsed, title) = self.load(rel)?;
@@ -389,6 +499,24 @@ impl Trie {
                 });
             }
         }
+
+        // Notion-style: note `X` + thư mục `X` cùng cấp → gộp con vào note.
+        let mut notes: Vec<TreeNode> = Vec::new();
+        let mut folders: BTreeMap<String, TreeNode> = BTreeMap::new();
+        for node in out.drain(..) {
+            if node.kind == NodeKind::Folder {
+                folders.insert(node.name.clone(), node);
+            } else {
+                notes.push(node);
+            }
+        }
+        for note in notes.iter_mut() {
+            if let Some(folder) = folders.remove(&note.name) {
+                note.children = folder.children;
+            }
+        }
+        let mut out: Vec<TreeNode> = notes;
+        out.extend(folders.into_values());
 
         // Thư mục trước, file sau; trong cùng loại thì theo alphabet.
         out.sort_by(|a, b| {
@@ -615,6 +743,15 @@ mod tests {
         assert_eq!(vault.info().expect("info").note_count, 2);
     }
 }
+fn normalize_title(title: &str) -> &str {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        "Ghi chú mới"
+    } else {
+        trimmed
+    }
+}
+
 /// Đổi tiêu đề thành tên file an toàn: giữ chữ/số (kể cả tiếng Việt), thay phần
 /// còn lại bằng `-`. Không bao giờ trả chuỗi rỗng và không chứa `/` hay `\`.
 fn note_slug(title: &str) -> String {
@@ -649,14 +786,14 @@ mod create_note_tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let vault = Vault::open(dir.path()).expect("open");
 
-        let first = vault.create_note("Ghi chú mới").expect("tạo 1");
+        let first = vault.create_note("Ghi chú mới", None).expect("tạo 1");
         assert_eq!(first.path, "ghi-chú-mới.md");
         assert!(first.body.contains("# Ghi chú mới"));
 
-        let second = vault.create_note("Ghi chú mới").expect("tạo 2");
+        let second = vault.create_note("Ghi chú mới", None).expect("tạo 2");
         assert_eq!(second.path, "ghi-chú-mới-2.md", "không được ghi đè");
 
-        let weird = vault.create_note("a/b\\c:d*e?f").expect("tạo 3");
+        let weird = vault.create_note("a/b\\c:d*e?f", None).expect("tạo 3");
         assert!(!weird.path.contains('/'), "không được tạo thư mục con");
         assert!(!weird.path.contains('\\'));
         assert!(!weird.path.contains(':'));
@@ -664,9 +801,51 @@ mod create_note_tests {
         assert!(!weird.path.contains('?'));
         assert_eq!(weird.path, "a-b-c-d-e-f.md");
 
-        let empty = vault.create_note("   ").expect("tạo 4");
+        let empty = vault.create_note("   ", None).expect("tạo 4");
         assert!(empty.path.starts_with("ghi-chú-mới"), "{}", empty.path);
         assert_ne!(empty.path, first.path);
         assert_ne!(empty.path, second.path);
+    }
+    #[test]
+    fn tree_groups_child_folder_under_note() {
+        let nodes = tree_from_paths(vec![
+            "A.md".to_string(),
+            "A/con.md".to_string(),
+            "B.md".to_string(),
+        ]);
+        assert_eq!(nodes.len(), 2, "A gộp với thư mục A");
+        let a = nodes.iter().find(|n| n.name == "A").expect("A");
+        assert_eq!(a.kind, NodeKind::Note);
+        let kids = a.children.as_ref().expect("phải có con");
+        assert_eq!(kids.len(), 1);
+        assert_eq!(kids[0].name, "con");
+    }
+
+    #[test]
+    fn create_child_and_rename_moves_child_folder_and_h1() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+
+        let parent = vault.create_note("Cha", None).expect("tạo cha");
+        assert_eq!(parent.path, "cha.md");
+
+        let child = vault
+            .create_note("Con", Some(&parent.path))
+            .expect("tạo con");
+        assert_eq!(child.path, "cha/con.md");
+        assert!(dir.path().join("cha").join("con.md").exists());
+
+        let renamed = vault.rename_note(&parent.path, "Mẹ").expect("đổi tên");
+        assert_eq!(renamed.path, "mẹ.md");
+        assert!(
+            renamed.body.starts_with("# Mẹ"),
+            "H1 phải đổi: {}",
+            renamed.body
+        );
+        assert!(
+            dir.path().join("mẹ").join("con.md").exists(),
+            "thư mục con phải đổi theo"
+        );
+        assert!(!dir.path().join("cha").exists());
     }
 }

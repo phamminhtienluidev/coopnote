@@ -76,6 +76,9 @@ export function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Đang đổi tên note nào (modal nhỏ). */
+  const [renameTarget, setRenameTarget] = useState<{ path: string; title: string } | null>(null);
+
   /** Thông báo ngắn "bản mới từ <ai>" khi server báo có push. */
   const [pushNotice, setPushNotice] = useState<string | null>(null);
   const pushNoticeTimer = useRef<number | undefined>(undefined);
@@ -455,10 +458,10 @@ export function App() {
 
   // Đổi note: ghi nốt thay đổi của note cũ trước khi nạp note mới.
   /** Tạo ghi chú mới rồi mở luôn (nút + trên sidebar, Ctrl N). */
-  const createNote = useCallback(async () => {
+  const createNote = useCallback(async (parent?: string) => {
     try {
       await flush();
-      const created = await ipc.noteCreate("Ghi chú mới");
+      const created = await ipc.noteCreate("Ghi chú mới", parent);
       setDoc(created);
       setActivePath(created.path);
       baseHash.current = created.hash ?? null;
@@ -474,6 +477,30 @@ export function App() {
       setSaveError(errInfo(err).message);
     }
   }, [flush, refreshTree]);
+
+  /** Lưu tên mới: đổi file + H1 + thư mục con, rồi mở note mới. */
+  const submitRename = useCallback(async () => {
+    const target = renameTarget;
+    if (!target) return;
+    const title = target.title.trim();
+    if (!title) return;
+    try {
+      const renamed = await ipc.noteRename(target.path, title);
+      setRenameTarget(null);
+      setDoc(renamed);
+      setActivePath(renamed.path);
+      baseHash.current = renamed.hash ?? null;
+      dirty.current = false;
+      pending.current = null;
+      conflictRef.current = false;
+      setSaveState("idle");
+      setSaveError(null);
+      await refreshTree();
+      setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+    }
+  }, [renameTarget, refreshTree]);
 
   const openNote = useCallback(
     (path: string) => {
@@ -554,7 +581,7 @@ export function App() {
       window.removeEventListener("beforeunload", onHide);
       window.removeEventListener("blur", onHide);
     };
-  }, [flush, createNote]);
+  }, [flush, createNote, activePath]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -571,6 +598,13 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "n") {
         e.preventDefault();
         void createNote();
+      } else if (e.key === "F2" && activePath) {
+        e.preventDefault();
+        const title =
+          docRef.current?.title ??
+          activePath.split("/").pop()?.replace(/\.md$/i, "") ??
+          "";
+        setRenameTarget({ path: activePath, title });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -718,7 +752,66 @@ export function App() {
           onChanged={setAuth}
           onOpenSettings={() => setSettingsOpen(true)}
         />
-        <SettingsPanel
+        {renameTarget ? (
+        <div
+          className="palette-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRenameTarget(null);
+          }}
+        >
+          <div
+            className="palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Đổi tên ghi chú"
+            style={{ width: 420, padding: 12 }}
+          >
+            <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Đổi tên ghi chú</h2>
+            <input
+              autoFocus
+              value={renameTarget.title}
+              onChange={(e) => setRenameTarget({ ...renameTarget, title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submitRename();
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setRenameTarget(null);
+                }
+              }}
+              style={{
+                width: "100%",
+                height: 32,
+                padding: "0 10px",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-sm)",
+                background: "var(--bg)",
+                color: "var(--fg)",
+                fontSize: 12.5,
+              }}
+            />
+            <p className="mt-2" style={{ fontSize: 11, color: "var(--muted-fg)" }}>
+              Đổi tên file, thư mục con cùng tên (nếu có) và dòng tiêu đề H1.
+            </p>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" className="btn" onClick={() => setRenameTarget(null)}>
+                Huỷ
+              </button>
+              <button
+                type="button"
+                className="btn"
+                data-variant="primary"
+                onClick={() => void submitRename()}
+              >
+                Đổi tên
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <SettingsPanel
           open={settingsOpen}
           settings={settings}
           onClose={() => setSettingsOpen(false)}
@@ -742,6 +835,8 @@ export function App() {
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenVault={() => void openVault()}
           onCreateNote={() => void createNote()}
+          onCreateChild={(path) => void createNote(path)}
+          onRename={(path, title) => setRenameTarget({ path, title })}
         />
 
         <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
@@ -908,6 +1003,65 @@ export function App() {
         }}
       />
 
+      {renameTarget ? (
+        <div
+          className="palette-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRenameTarget(null);
+          }}
+        >
+          <div
+            className="palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Đổi tên ghi chú"
+            style={{ width: 420, padding: 12 }}
+          >
+            <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Đổi tên ghi chú</h2>
+            <input
+              autoFocus
+              value={renameTarget.title}
+              onChange={(e) => setRenameTarget({ ...renameTarget, title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submitRename();
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setRenameTarget(null);
+                }
+              }}
+              style={{
+                width: "100%",
+                height: 32,
+                padding: "0 10px",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-sm)",
+                background: "var(--bg)",
+                color: "var(--fg)",
+                fontSize: 12.5,
+              }}
+            />
+            <p className="mt-2" style={{ fontSize: 11, color: "var(--muted-fg)" }}>
+              Đổi tên file, thư mục con cùng tên (nếu có) và dòng tiêu đề H1.
+            </p>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" className="btn" onClick={() => setRenameTarget(null)}>
+                Huỷ
+              </button>
+              <button
+                type="button"
+                className="btn"
+                data-variant="primary"
+                onClick={() => void submitRename()}
+              >
+                Đổi tên
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <SettingsPanel
         open={settingsOpen}
         settings={settings}

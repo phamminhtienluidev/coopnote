@@ -38,6 +38,7 @@ pub fn run() {
             commands::index_rebuild,
             commands::note_read,
             commands::note_create,
+            commands::note_rename,
             commands::note_save,
             commands::note_set_prop,
             commands::asset_save,

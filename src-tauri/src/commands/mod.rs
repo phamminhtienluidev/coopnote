@@ -251,18 +251,42 @@ pub fn note_read(state: State<'_, AppState>, path: String) -> Result<NoteDoc> {
 /// Lưu note: ghép frontmatter thô + body, chuẩn hoá markdown, ghi atomic.
 /// Tạo ghi chú mới (tiêu đề mặc định "Ghi chú mới"), trả về nội dung để mở luôn.
 #[tauri::command]
-pub fn note_create(state: State<'_, AppState>, title: Option<String>) -> Result<NoteDoc> {
+pub fn note_create(
+    state: State<'_, AppState>,
+    title: Option<String>,
+    parent: Option<String>,
+) -> Result<NoteDoc> {
     let vault_guard = state
         .vault
         .lock()
         .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
     let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
 
-    let doc = vault.create_note(title.as_deref().unwrap_or("Ghi chú mới"))?;
+    let doc = vault.create_note(title.as_deref().unwrap_or("Ghi chú mới"), parent.as_deref())?;
 
     if let Ok(mut index_guard) = state.index.lock() {
         if let Some(index) = index_guard.as_mut() {
             let _ = index.sync_one(vault, &doc.path);
+        }
+    }
+    Ok(doc)
+}
+
+/// Đổi tên note: đổi file, thư mục con cùng tên, và dòng H1.
+#[tauri::command]
+pub fn note_rename(state: State<'_, AppState>, path: String, title: String) -> Result<NoteDoc> {
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+
+    let doc = vault.rename_note(&path, &title)?;
+
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            // Đường dẫn đổi → quét lại (vault nhỏ, nhanh; tránh phải xoá tay).
+            let _ = index.sync(vault);
         }
     }
     Ok(doc)
