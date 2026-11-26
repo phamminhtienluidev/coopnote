@@ -1,8 +1,8 @@
-use coopnote_core::settings::SettingsStore;
 use coopnote_core::auth::api::{AuthApi, AuthUser};
 use coopnote_core::auth::store::{KeyringStore, MemoryStore, SecretStore};
 use coopnote_core::auth::KEYRING_SERVICE;
 use coopnote_core::index::Index;
+use coopnote_core::settings::SettingsStore;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::Vault;
 use std::sync::Mutex;

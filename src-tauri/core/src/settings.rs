@@ -50,7 +50,8 @@ impl SettingsStore {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(AppError::Io)?;
         }
-        vault_fs::atomic_write(&self.path, &text)    }
+        vault_fs::atomic_write(&self.path, &text)
+    }
 
     /// Thứ tự ưu tiên: biến môi trường → file → chưa cấu hình.
     pub fn view(&self) -> SettingsView {
@@ -151,11 +152,7 @@ pub fn validate_api_url(raw: &str) -> Result<String> {
                     ));
                 }
             }
-            None => {
-                return Err(AppError::InvalidInput(
-                    "địa chỉ IPv6 thiếu dấu ']'".into(),
-                ))
-            }
+            None => return Err(AppError::InvalidInput("địa chỉ IPv6 thiếu dấu ']'".into())),
         }
     } else if let Some((host, port)) = authority.rsplit_once(':') {
         if host.is_empty() {
@@ -175,7 +172,11 @@ pub fn validate_api_url(raw: &str) -> Result<String> {
         }
     }
 
-    let normalized = format!("{}://{}", &lower[..scheme_len - 3], rest.trim_end_matches('/'));
+    let normalized = format!(
+        "{}://{}",
+        &lower[..scheme_len - 3],
+        rest.trim_end_matches('/')
+    );
     // Sau khi bỏ dấu `/` cuối, không được còn dấu `/` đứng một mình.
     if normalized.ends_with("://") {
         return Err(AppError::InvalidInput("thiếu tên máy chủ".into()));
@@ -263,7 +264,8 @@ mod tests {
 
     #[test]
     fn broken_file_is_treated_as_empty() {
-        let dir = std::env::temp_dir().join(format!("coopnote-settings-bad-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("coopnote-settings-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(dir.join("settings.json"), "{ khong phai json").expect("write");
         let store = SettingsStore::new(&dir);
