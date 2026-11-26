@@ -1,4 +1,4 @@
-import { Columns3, FileText, Moon, PanelLeft, Sun, Table2 } from "lucide-react";
+import { Columns3, FileText, Moon, PanelLeft, Settings as SettingsIcon, Sun, Table2 } from "lucide-react";
 
 export type ViewKind = "doc" | "table" | "kanban";
 
@@ -9,6 +9,7 @@ interface Props {
   onChangeView: (view: ViewKind) => void;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
+  onOpenSettings: () => void;
 }
 
 const VIEWS: Array<{ id: ViewKind; label: string; icon: typeof FileText }> = [
@@ -17,7 +18,15 @@ const VIEWS: Array<{ id: ViewKind; label: string; icon: typeof FileText }> = [
   { id: "kanban", label: "Kanban", icon: Columns3 },
 ];
 
-export function TopBar({ path, theme, view, onChangeView, onToggleSidebar, onToggleTheme }: Props) {
+export function TopBar({
+  path,
+  theme,
+  view,
+  onChangeView,
+  onToggleSidebar,
+  onToggleTheme,
+  onOpenSettings,
+}: Props) {
   const parts = path ? path.split("/") : [];
 
   return (
@@ -72,6 +81,17 @@ export function TopBar({ path, theme, view, onChangeView, onToggleSidebar, onTog
           </button>
         ))}
       </div>
+
+      <button
+        type="button"
+        className="btn"
+        data-size="icon"
+        onClick={onOpenSettings}
+        aria-label="Cài đặt"
+        title="Cài đặt — địa chỉ server"
+      >
+        <SettingsIcon size={15} aria-hidden="true" />
+      </button>
 
       <button
         type="button"

@@ -12,9 +12,11 @@ import { HistoryPanel } from "@/features/git/HistoryPanel";
 import { AuthGate } from "@/features/auth/AuthGate";
 import { TeamPanel } from "@/features/team/TeamPanel";
 import { SyncPanel } from "@/features/sync/SyncPanel";
+import { SettingsPanel } from "@/features/settings/SettingsPanel";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
 import { pickVaultDirectory } from "@/lib/dialog";
 import type {
+  AppSettings,
   AuthState,
   EditorChange,
   GitStatus,
@@ -70,6 +72,8 @@ export function App() {
   const [teamsOpen, setTeamsOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** Gợi ý "mở trên máy khác" chỉ hiện 1 lần, người dùng bấm Để sau là thôi. */
   const [deviceHintHidden, setDeviceHintHidden] = useState(
     () => localStorage.getItem(DEVICE_HINT_KEY) === "1",
@@ -166,6 +170,13 @@ export function App() {
         if (!cancelled) {
           setAuth({ backendConfigured: false, signedIn: false, needsVerification: false });
         }
+      }
+      // Cấu hình server nằm ở app data dir, độc lập với đăng nhập.
+      try {
+        const next = await ipc.settingsGet();
+        if (!cancelled) setSettings(next);
+      } catch {
+        if (!cancelled) setSettings(null);
       }
     })();
     return () => {
@@ -522,6 +533,18 @@ export function App() {
 
   const mode = isTauri() ? "tauri" : "browser";
 
+  /** Đổi server: nạp lại trạng thái đăng nhập theo backend mới (Rust đã xoá token cũ). */
+  const handleSettingsSaved = useCallback((next: AppSettings) => {
+    setSettings(next);
+    void (async () => {
+      try {
+        setAuth(await ipc.authState());
+      } catch {
+        // Server mới chưa trả lời — giữ trạng thái hiện tại, không chặn UI.
+      }
+    })();
+  }, []);
+
   if (auth === null) {
     return (
       <div className="auth-screen" role="status" aria-live="polite">
@@ -533,7 +556,21 @@ export function App() {
   }
 
   if (auth.backendConfigured && !auth.signedIn) {
-    return <AuthGate state={auth} onChanged={setAuth} />;
+    return (
+      <>
+        <AuthGate
+          state={auth}
+          onChanged={setAuth}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+        <SettingsPanel
+          open={settingsOpen}
+          settings={settings}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={handleSettingsSaved}
+        />
+      </>
+    );
   }
 
   return (
@@ -559,6 +596,7 @@ export function App() {
             onChangeView={setView}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
           {showDeviceHint ? (
             <div className="callout" role="status" style={{ margin: "12px 16px 0" }}>
@@ -698,6 +736,13 @@ export function App() {
           setSync(next);
           setDataVersion((v) => v + 1);
         }}
+      />
+
+      <SettingsPanel
+        open={settingsOpen}
+        settings={settings}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={handleSettingsSaved}
       />
 
       <SyncPanel

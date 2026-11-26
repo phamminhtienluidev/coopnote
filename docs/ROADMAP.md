@@ -47,6 +47,9 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 > ⛔ **Đường Workers đã đo trên Workers thật (2026-11-26): không dùng được cho auth.**
 > `hash-wasm` bị chặn compile WASM lúc chạy → 1101, kể cả gói Paid. Muốn quay lại Workers phải
 > viết lại tầng hash (import `.wasm` tĩnh hoặc PBKDF2) — xem ADR-022.
+>
+> **Màn Cài đặt trong app** đã có: nhập địa chỉ server, không cần biến môi trường
+> (`settings.json` trong app data dir; đổi server thì xoá token cũ, không đụng ghi chú).
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.

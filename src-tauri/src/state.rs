@@ -1,4 +1,5 @@
-use coopnote_core::auth::api::{configured_base_url, AuthApi, AuthUser};
+use coopnote_core::settings::SettingsStore;
+use coopnote_core::auth::api::{AuthApi, AuthUser};
 use coopnote_core::auth::store::{KeyringStore, MemoryStore, SecretStore};
 use coopnote_core::auth::KEYRING_SERVICE;
 use coopnote_core::index::Index;
@@ -14,12 +15,19 @@ pub struct AuthState {
 }
 
 impl AuthState {
-    fn new() -> Self {
+    fn new(api: Option<AuthApi>) -> Self {
         Self {
-            api: configured_base_url().map(AuthApi::new),
+            api,
             access: None,
             user: None,
         }
+    }
+
+    /// Đổi server: token cũ thuộc server cũ nên phải bỏ hết.
+    pub fn set_api(&mut self, url: Option<String>) {
+        self.api = url.map(AuthApi::new);
+        self.access = None;
+        self.user = None;
     }
 }
 
@@ -32,10 +40,13 @@ pub struct AppState {
     pub watcher: Mutex<Option<VaultWatcher>>,
     pub secrets: Box<dyn SecretStore>,
     pub auth: Mutex<AuthState>,
+    /// Cấu hình toàn app (địa chỉ backend). Không nằm trong vault vì màn đăng
+    /// nhập xuất hiện trước khi mở vault.
+    pub settings: SettingsStore,
 }
 
 impl AppState {
-    pub fn new() -> Self {
+    pub fn new(app_data_dir: std::path::PathBuf) -> Self {
         // CI/headless không có Secret Service → cho phép tắt keyring khi dev.
         let secrets: Box<dyn SecretStore> = if std::env::var("COOPNOTE_DISABLE_KEYRING").is_ok() {
             Box::new(MemoryStore::new())
@@ -43,19 +54,17 @@ impl AppState {
             Box::new(KeyringStore::new(KEYRING_SERVICE))
         };
 
+        let settings = SettingsStore::new(&app_data_dir);
+        let api = settings.effective_url().map(AuthApi::new);
+
         Self {
             vault: Mutex::new(None),
             index: Mutex::new(None),
             watcher: Mutex::new(None),
             secrets,
-            auth: Mutex::new(AuthState::new()),
+            auth: Mutex::new(AuthState::new(api)),
+            settings,
         }
-    }
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

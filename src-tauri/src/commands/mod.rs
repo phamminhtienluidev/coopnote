@@ -674,6 +674,46 @@ fn restore_session(state: &AppState) -> Result<()> {
     }
 }
 
+/// Cấu hình hiện tại (địa chỉ server + nguồn). Không trả token.
+#[tauri::command]
+pub fn settings_get(state: State<'_, AppState>) -> coopnote_core::settings::SettingsView {
+    state.settings.view()
+}
+
+/// Đặt địa chỉ server. `url = None` → ngắt kết nối, app về chế độ local.
+///
+/// Đổi server là đổi nơi danh tính được xác thực, nên refresh token cũ bị xoá
+/// và phiên trong RAM bị bỏ — không thể vô tình dùng token của server A cho server B.
+#[tauri::command]
+pub fn settings_set_api_url(
+    state: State<'_, AppState>,
+    url: Option<String>,
+) -> Result<coopnote_core::settings::SettingsView> {
+    if state.settings.view().env_override {
+        return Err(AppError::Unsupported(
+            "đang dùng COOPNOTE_API_URL từ biến môi trường — bỏ biến đó rồi mở lại app để đổi trong Cài đặt"
+                .into(),
+        ));
+    }
+
+    let normalized = match url.as_deref().map(str::trim) {
+        Some("") | None => None,
+        Some(raw) => Some(coopnote_core::settings::validate_api_url(raw)?),
+    };
+
+    let mut settings = state.settings.load();
+    settings.api_url = normalized.clone();
+    state.settings.save(&settings)?;
+
+    let _ = state.secrets.delete(auth::REFRESH_KEY);
+    {
+        let mut auth = lock_auth(&state)?;
+        auth.set_api(normalized);
+    }
+
+    Ok(state.settings.view())
+}
+
 #[tauri::command]
 pub fn auth_state(state: State<'_, AppState>) -> Result<AuthStateDto> {
     restore_session(&state)?;

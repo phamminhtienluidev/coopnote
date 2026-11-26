@@ -1,6 +1,7 @@
 import type {
   AcceptInviteResult,
   AssetSaved,
+  AppSettings,
   AuthDevice,
   InvitePreview,
   PersonalRepoSetup,
@@ -408,5 +409,12 @@ export function mockPersonalRepoSetup(): PersonalRepoSetup {
     repo: null,
     suggestedName: "coopnote-notes-demo0001",
     createUrl: "https://github.com/new?name=coopnote-notes-demo0001&visibility=private",
+  };
+}
+export function mockSettings(url: string | null = null): AppSettings {
+  return {
+    apiUrl: url,
+    source: url ? "file" : "none",
+    envOverride: false,
   };
 }

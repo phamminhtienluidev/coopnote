@@ -75,6 +75,14 @@ export interface AuthState {
   user?: AuthUser;
 }
 
+/** Cấu hình toàn app, không thuộc vault. */
+export interface AppSettings {
+  apiUrl: string | null;
+  /** `env` = COOPNOTE_API_URL · `file` = lưu trong app · `none` = chưa kết nối */
+  source: "env" | "file" | "none";
+  envOverride: boolean;
+}
+
 export interface AuthDevice {
   id: string;
   deviceName: string | null;

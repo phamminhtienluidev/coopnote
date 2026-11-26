@@ -59,6 +59,14 @@ Trỏ app desktop vào backend:
 $env:COOPNOTE_API_URL = "http://127.0.0.1:8787"
 ```
 
+Hoặc **không cần biến môi trường**: mở app → biểu tượng ⚙ (góc trên phải) → nhập
+`http://127.0.0.1:8787` → **Lưu và kết nối**. Địa chỉ được lưu ở
+`%APPDATA%\app.coopnote.desktop\settings.json` và dùng cho các lần mở sau.
+
+> Thứ tự ưu tiên: `COOPNOTE_API_URL` (nếu có) **thắng** cấu hình trong app — khi biến môi trường
+> đang đặt, ô nhập bị khoá và app nói rõ lý do. Đổi server sẽ xoá token cũ (token thuộc server cũ),
+> không đụng tới ghi chú.
+
 > `ENVIRONMENT=development` là **bắt buộc** nếu chưa có webhook email — nếu không, server vẫn
 > chạy nhưng mã xác nhận sẽ không đi đâu cả (production đòi `EMAIL_WEBHOOK_URL`, server
 > từ chối khởi động nếu thiếu).

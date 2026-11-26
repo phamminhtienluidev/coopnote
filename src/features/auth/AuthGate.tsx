@@ -9,6 +9,8 @@ type Mode = "login" | "register" | "verify" | "forgot" | "reset";
 interface Props {
   state: AuthState;
   onChanged: (next: AuthState) => void;
+  /** Mở màn Cài đặt để đổi địa chỉ server (khi đang trỏ nhầm / server chết). */
+  onOpenSettings?: () => void;
 }
 
 const TITLES: Record<Mode, string> = {
@@ -27,7 +29,7 @@ const SUBTITLES: Record<Mode, string> = {
   reset: "Dán mã trong email và chọn mật khẩu mới.",
 };
 
-export function AuthGate({ state, onChanged }: Props) {
+export function AuthGate({ state, onChanged, onOpenSettings }: Props) {
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState(state.user?.email ?? "");
   const [password, setPassword] = useState("");
@@ -210,6 +212,14 @@ export function AuthGate({ state, onChanged }: Props) {
         {state.baseUrl ? (
           <p className="auth-foot">
             Server: <code>{state.baseUrl}</code>
+          </p>
+        ) : null}
+
+        {onOpenSettings ? (
+          <p className="auth-foot">
+            <button type="button" onClick={onOpenSettings}>
+              Đổi server / Cài đặt
+            </button>
           </p>
         ) : null}
       </form>

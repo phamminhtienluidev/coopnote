@@ -1,6 +1,7 @@
 import type {
   AcceptInviteResult,
   AssetSaved,
+  AppSettings,
   AuthDevice,
   AuthState,
   InvitePreview,
@@ -32,6 +33,7 @@ import {
   mockInvitePreview,
   mockPersonalRepoSetup,
   mockRepoInfo,
+  mockSettings,
   mockRepoSetup,
   mockTeamCreate,
   mockTeamDetail,
@@ -194,6 +196,17 @@ export const ipc = {
   /** Lưu ảnh vào `.assets/` trong vault (M8). */
   assetSave(dataBase64: string): Promise<AssetSaved> {
     return isTauri() ? invoke("asset_save", { dataBase64 }) : Promise.resolve(mockAssetSave());
+  },
+
+  // --- Cài đặt (địa chỉ server) ---
+  settingsGet(): Promise<AppSettings> {
+    return isTauri() ? invoke("settings_get") : Promise.resolve(mockSettings());
+  },
+
+  settingsSetApiUrl(url: string | null): Promise<AppSettings> {
+    return isTauri()
+      ? invoke("settings_set_api_url", { url })
+      : Promise.resolve(mockSettings(url));
   },
 
   // --- Đăng nhập (M5.5) ---

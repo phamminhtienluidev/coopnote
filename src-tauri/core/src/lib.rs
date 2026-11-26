@@ -9,6 +9,7 @@ pub mod error;
 pub mod git;
 pub mod index;
 pub mod markdown;
+pub mod settings;
 pub mod vault;
 
 pub use error::{AppError, Result};

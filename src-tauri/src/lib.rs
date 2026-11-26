@@ -7,10 +7,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            use tauri::Manager;
+
+            // Cấu hình app-wide nằm ở app data dir, không phụ thuộc vault.
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("app.coopnote.desktop"));
+            app.manage(AppState::new(data_dir));
+
             // Chế độ dev/automation: mở sẵn vault, khỏi phải bấm chọn thư mục.
             if let Ok(path) = std::env::var("COOPNOTE_DEV_VAULT") {
                 if !path.trim().is_empty() {
-                    use tauri::Manager;
                     let state = app.state::<AppState>();
                     if let Err(err) =
                         commands::vault_open(app.handle().clone(), state, path.clone())
@@ -21,7 +29,6 @@ pub fn run() {
             }
             Ok(())
         })
-        .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::vault_open,
             commands::vault_info,
@@ -47,6 +54,8 @@ pub fn run() {
             commands::sync_finish_merge,
             commands::sync_abort,
             commands::auth_state,
+            commands::settings_get,
+            commands::settings_set_api_url,
             commands::auth_check_backend,
             commands::auth_register,
             commands::auth_login,
