@@ -192,6 +192,17 @@ export function AuthGate({ state, onChanged, onOpenSettings }: Props) {
           {busy ? "Đang xử lý…" : TITLES[mode]}
         </button>
 
+        {!canSubmit && !busy && password.length > 0 && password.length < 10 ? (
+          <p className="auth-foot" style={{ color: "#d97706" }} role="status">
+            Mật khẩu cần ít nhất 10 ký tự (đang có {password.length}).
+          </p>
+        ) : null}
+        {!canSubmit && !busy && email.length > 0 && !email.includes("@") ? (
+          <p className="auth-foot" style={{ color: "#d97706" }} role="status">
+            Email chưa hợp lệ.
+          </p>
+        ) : null}
+
         <nav className="auth-links" aria-label="Chuyển chế độ">
           {mode !== "login" ? (
             <button type="button" onClick={() => setMode("login")}>
