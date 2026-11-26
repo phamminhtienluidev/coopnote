@@ -454,6 +454,27 @@ export function App() {
   );
 
   // Đổi note: ghi nốt thay đổi của note cũ trước khi nạp note mới.
+  /** Tạo ghi chú mới rồi mở luôn (nút + trên sidebar, Ctrl N). */
+  const createNote = useCallback(async () => {
+    try {
+      await flush();
+      const created = await ipc.noteCreate("Ghi chú mới");
+      setDoc(created);
+      setActivePath(created.path);
+      baseHash.current = created.hash ?? null;
+      conflictRef.current = false;
+      dirty.current = false;
+      pending.current = null;
+      setSaveState("idle");
+      setSaveError(null);
+      setLoadError(null);
+      await refreshTree();
+      setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+    }
+  }, [flush, refreshTree]);
+
   const openNote = useCallback(
     (path: string) => {
       if (path === activePath) return;
@@ -533,7 +554,7 @@ export function App() {
       window.removeEventListener("beforeunload", onHide);
       window.removeEventListener("blur", onHide);
     };
-  }, [flush]);
+  }, [flush, createNote]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -547,6 +568,9 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void flush();
+      } else if (mod && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        void createNote();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -717,6 +741,7 @@ export function App() {
           onOpenNote={openNote}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenVault={() => void openVault()}
+          onCreateNote={() => void createNote()}
         />
 
         <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
@@ -805,6 +830,7 @@ export function App() {
                   openNote(path);
                   setView("doc");
                 }}
+                onCreateNote={() => void createNote()}
               />
             </div>
           ) : view === "table" ? (
@@ -841,6 +867,7 @@ export function App() {
                   openNote(path);
                   setView("doc");
                 }}
+                onCreateNote={() => void createNote()}
               />
             </div>
           )}

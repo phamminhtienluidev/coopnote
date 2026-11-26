@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, FileText, Folder, FolderOpen, Search } from "lucide-react";
+import { ChevronRight, FileText, Folder, FolderOpen, Plus, Search } from "lucide-react";
 import type { TreeNode } from "@/lib/types";
 import clsx from "clsx";
 
@@ -10,6 +10,7 @@ interface SidebarProps {
   onOpenNote: (path: string) => void;
   onOpenPalette: () => void;
   onOpenVault: () => void;
+  onCreateNote: () => void;
 }
 
 function countNotes(nodes: TreeNode[]): number {
@@ -19,7 +20,15 @@ function countNotes(nodes: TreeNode[]): number {
   );
 }
 
-export function Sidebar({ vaultName, tree, activePath, onOpenNote, onOpenPalette, onOpenVault }: SidebarProps) {
+export function Sidebar({
+  vaultName,
+  tree,
+  activePath,
+  onOpenNote,
+  onOpenPalette,
+  onOpenVault,
+  onCreateNote,
+}: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const total = useMemo(() => countNotes(tree), [tree]);
 
@@ -96,6 +105,16 @@ export function Sidebar({ vaultName, tree, activePath, onOpenNote, onOpenPalette
             {total} note · local
           </div>
         </div>
+        <button
+          type="button"
+          className="btn"
+          data-size="icon"
+          onClick={onCreateNote}
+          aria-label="Tạo ghi chú mới"
+          title="Tạo ghi chú mới (Ctrl N)"
+        >
+          <Plus size={14} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className="btn"

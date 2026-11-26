@@ -425,3 +425,17 @@ export function mockSettings(url: string | null = null): AppSettings {
     envOverride: false,
   };
 }
+export function mockCreateNote(title = "Ghi chú mới"): NoteDoc {
+  return {
+    id: `mock-${Date.now()}`,
+    path: "ghi-chu-moi.md",
+    title,
+    props: {},
+    body: `# ${title}\n\n`,
+    frontmatter: null,
+    lossless: true,
+    editorGaps: [],
+    updatedAt: Date.now(),
+    hash: "mock-hash",
+  };
+}

@@ -89,6 +89,8 @@ interface Props {
   onOpenNote?: (path: string) => void;
   /** `.assets/…` → URL hiển thị được trong webview. */
   resolveAsset?: (rel: string) => string;
+  /** Tạo ghi chú mới khi vault chưa có ghi chú nào. */
+  onCreateNote?: () => void;
 }
 
 export function DocView({
@@ -103,6 +105,7 @@ export function DocView({
   onChange,
   onOpenNote,
   resolveAsset,
+  onCreateNote,
 }: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
   // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
@@ -153,9 +156,22 @@ export function DocView({
             <span>{loadError}</span>
           </div>
         ) : (
-          <p style={{ color: "var(--muted-fg)" }}>
-            Chọn một file ở cột trái, hoặc nhấn Ctrl K để mở nhanh.
-          </p>
+          <>
+            <p style={{ color: "var(--muted-fg)" }}>
+              Chọn một file ở cột trái, hoặc nhấn Ctrl K để mở nhanh.
+            </p>
+            {onCreateNote ? (
+              <button
+                type="button"
+                className="btn"
+                data-variant="primary"
+                style={{ height: 34, padding: "0 14px", marginTop: 10 }}
+                onClick={onCreateNote}
+              >
+                Tạo ghi chú đầu tiên
+              </button>
+            ) : null}
+          </>
         )}
       </div>
     );

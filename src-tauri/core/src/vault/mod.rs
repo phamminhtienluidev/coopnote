@@ -157,6 +157,36 @@ impl Vault {
     }
 
     /// Đọc note để index: bỏ toàn bộ bước comrak → nhanh hơn nhiều khi quét 10k file.
+    /// Tạo ghi chú mới ở gốc vault, **không ghi đè** file đang có.
+    ///
+    /// `title` dùng làm tiêu đề H1 và tên file. Ký tự không hợp lệ trên Windows
+    /// (`<>:"/\|?*` và ký tự điều khiển) bị thay bằng `-`.
+    pub fn create_note(&self, title: &str) -> Result<NoteDoc> {
+        let trimmed = title.trim();
+        let title = if trimmed.is_empty() {
+            "Ghi chú mới"
+        } else {
+            trimmed
+        };
+        let slug = note_slug(title);
+
+        let mut rel = format!("{slug}.md");
+        let mut suffix = 2;
+        while self.root().join(&rel).exists() {
+            if suffix > 999 {
+                return Err(AppError::InvalidInput(
+                    "quá nhiều ghi chú cùng tên trong vault".into(),
+                ));
+            }
+            rel = format!("{slug}-{suffix}.md");
+            suffix += 1;
+        }
+
+        let content = format!("# {title}\n\n");
+        fs::atomic_write(&self.root().join(&rel), content.as_bytes())?;
+        self.read(&rel)
+    }
+
     pub fn read_for_index(&self, rel: &str) -> Result<IndexNote> {
         let (_abs, _raw, parsed, title) = self.load(rel)?;
         Ok(IndexNote {
@@ -583,5 +613,60 @@ mod tests {
     fn counts_notes() {
         let (_dir, vault) = vault_with(&[("a.md", "a"), ("x/b.md", "b")]);
         assert_eq!(vault.info().expect("info").note_count, 2);
+    }
+}
+/// Đổi tiêu đề thành tên file an toàn: giữ chữ/số (kể cả tiếng Việt), thay phần
+/// còn lại bằng `-`. Không bao giờ trả chuỗi rỗng và không chứa `/` hay `\`.
+fn note_slug(title: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in title.chars() {
+        if ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == '-' {
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+            last_dash = ch == '-';
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let slug = out.trim_matches(|c| c == '-' || c == '.').to_string();
+    let slug: String = slug.chars().take(60).collect();
+    if slug.is_empty() {
+        "ghi-chu".to_string()
+    } else {
+        slug
+    }
+}
+
+#[cfg(test)]
+mod create_note_tests {
+    use super::*;
+
+    #[test]
+    fn create_note_is_unique_and_stays_in_root() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+
+        let first = vault.create_note("Ghi chú mới").expect("tạo 1");
+        assert_eq!(first.path, "ghi-chu-moi.md");
+        assert!(first.body.contains("# Ghi chú mới"));
+
+        let second = vault.create_note("Ghi chú mới").expect("tạo 2");
+        assert_eq!(second.path, "ghi-chu-moi-2.md", "không được ghi đè");
+
+        let weird = vault.create_note("a/b\\c:d*e?f").expect("tạo 3");
+        assert!(!weird.path.contains('/'), "không được tạo thư mục con");
+        assert!(!weird.path.contains('\\'));
+        assert!(!weird.path.contains(':'));
+        assert!(!weird.path.contains('*'));
+        assert!(!weird.path.contains('?'));
+        assert_eq!(weird.path, "a-b-c-d-e-f.md");
+
+        let empty = vault.create_note("   ").expect("tạo 4");
+        assert!(empty.path.starts_with("ghi-chu-moi"));
+        assert_ne!(empty.path, first.path);
+        assert_ne!(empty.path, second.path);
     }
 }

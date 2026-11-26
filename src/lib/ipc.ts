@@ -33,6 +33,7 @@ import {
   mockAuthState,
   mockMyInvites,
   mockPersonalRepoSetup,
+  mockCreateNote,
   mockRepoInfo,
   mockSettings,
   mockRepoSetup,
@@ -90,6 +91,10 @@ export const ipc = {
 
   noteRead(path: string): Promise<NoteDoc | null> {
     return isTauri() ? invoke("note_read", { path }) : Promise.resolve(mockNote(path));
+  },
+
+  noteCreate(title?: string): Promise<NoteDoc> {
+    return isTauri() ? invoke("note_create", { title: title ?? null }) : Promise.resolve(mockCreateNote(title));
   },
 
   noteSave(path: string, note: NoteUpdate): Promise<SaveResult> {
