@@ -537,7 +537,7 @@ mod tests {
 
         // Chỉ khi người dùng pull thì thay đổi mới được áp dụng.
         let outcome = b.pull(None).expect("pull");
-        assert_eq!(outcome.behind, 1);
+        assert_eq!(outcome.state, "synced");
         assert!(f.b.join("moi.md").exists());
     }
 
