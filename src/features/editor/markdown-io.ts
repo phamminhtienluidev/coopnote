@@ -89,12 +89,69 @@ function normalizeTaskLists(root: ParentNode) {
  * `resolveAsset` (tuỳ chọn) biến `.assets/…` thành URL hiển thị được (asset protocol),
  * đồng thời ghi lại `data-rel` để khi lưu trả về đúng đường dẫn tương đối.
  */
-export function mdToHtml(md: string, resolveAsset?: (rel: string) => string): string {
+const WIKI_RE = /\[\[([^[\]]+)\]\]/g;
+
+function isKnownTarget(target: string, known?: Set<string>): boolean {
+  if (!known) return true;
+  const key = target.trim().toLowerCase().replace(/\.md$/, "");
+  return known.has(key);
+}
+
+/**
+ * [[Tên note]] -> <span data-wiki="Tên note">Tên note</span> để editor hiển thị
+ * chip gọn thay vì nguyên dấu ngoặc. Bỏ qua code/pre (giữ nguyên văn).
+ */
+function decorateWikiLinks(root: ParentNode, known?: Set<string>) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (node.nodeValue?.includes("[[")) texts.push(node);
+  }
+
+  for (const text of texts) {
+    const parent = text.parentElement;
+    if (!parent || parent.closest("code, pre")) continue;
+
+    const value = text.nodeValue ?? "";
+    WIKI_RE.lastIndex = 0;
+    let last = 0;
+    let match: RegExpExecArray | null;
+    let fragment: DocumentFragment | null = null;
+
+    while ((match = WIKI_RE.exec(value)) !== null) {
+      fragment ??= document.createDocumentFragment();
+      if (match.index > last) {
+        fragment.appendChild(document.createTextNode(value.slice(last, match.index)));
+      }
+      const target = (match[1] ?? "").trim();
+      if (!target) continue;
+      const span = document.createElement("span");
+      span.setAttribute("data-wiki", target);
+      if (!isKnownTarget(target, known)) span.setAttribute("data-missing", "true");
+      span.className = "wikilink";
+      span.textContent = target;
+      fragment.appendChild(span);
+      last = match.index + match[0].length;
+    }
+
+    if (!fragment) continue;
+    if (last < value.length) fragment.appendChild(document.createTextNode(value.slice(last)));
+    text.replaceWith(fragment);
+  }
+}
+
+export function mdToHtml(
+  md: string,
+  resolveAsset?: (rel: string) => string,
+  knownLinks?: Set<string>,
+): string {
   const html = marked.parse(md, { async: false }) as string;
   const template = document.createElement("template");
   template.innerHTML = html;
 
   normalizeTaskLists(template.content);
+  decorateWikiLinks(template.content, knownLinks);
 
   if (resolveAsset) {
     for (const img of template.content.querySelectorAll("img[src]")) {
@@ -153,6 +210,15 @@ turndown.addRule("coopnoteTaskList", {
       return [head, ...rest.map((line) => (line.trim() ? `  ${line}` : ""))].join("\n");
     });
     return `\n${lines.join("\n")}\n`;
+  },
+});
+
+// Wiki link: chip trong editor -> trả lại [[Tên note]] trong markdown.
+turndown.addRule("coopnoteWikiLink", {
+  filter: (node) => node.nodeName === "SPAN" && (node as HTMLElement).hasAttribute("data-wiki"),
+  replacement: (_content, node) => {
+    const target = (node as HTMLElement).getAttribute("data-wiki") ?? "";
+    return target ? "[[" + target + "]]" : "";
   },
 });
 

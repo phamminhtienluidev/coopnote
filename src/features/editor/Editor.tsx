@@ -9,6 +9,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { ipc, isTauri } from "@/lib/ipc";
 import { prepareImage } from "@/lib/image";
 import { mdToHtml } from "./markdown-io";
+import { WikiLink } from "./wikilink";
 
 /**
  * Ảnh có thêm `data-rel` = đường dẫn tương đối trong vault. Khi lưu, markdown dùng
@@ -35,11 +36,23 @@ interface Props {
   reloadKey: number;
   body: string;
   onChange: (html: string) => void;
+  /** Tên note đang tồn tại (chữ thường) — để tô khác link gãy. */
+  knownLinks?: Set<string>;
+  /** Bấm vào chip [[...]] → mở note đích. */
+  onOpenWiki?: (target: string) => void;
   /** `.assets/…` → URL hiển thị được trong webview (Tauri asset protocol). */
   resolveAsset?: (rel: string) => string;
 }
 
-export function Editor({ noteId, reloadKey, body, onChange, resolveAsset }: Props) {
+export function Editor({
+  noteId,
+  reloadKey,
+  body,
+  onChange,
+  resolveAsset,
+  knownLinks,
+  onOpenWiki,
+}: Props) {
   const editorRef = useRef<TipTapEditor | null>(null);
   const [pasteError, setPasteError] = useState<string | null>(null);
 
@@ -79,8 +92,9 @@ export function Editor({ noteId, reloadKey, body, onChange, resolveAsset }: Prop
       TaskList,
       TaskItem.configure({ nested: true }),
       Image.configure({ inline: false, allowBase64: false }),
+      WikiLink,
     ],
-    content: mdToHtml(body, resolveAsset),
+    content: mdToHtml(body, resolveAsset, knownLinks),
     editorProps: {
       attributes: {
         class: "coopnote-editor",
@@ -111,7 +125,7 @@ export function Editor({ noteId, reloadKey, body, onChange, resolveAsset }: Prop
   // Mở note khác hoặc file đổi từ bên ngoài → nạp lại, không phát sinh update giả.
   useEffect(() => {
     if (!editor) return;
-    editor.commands.setContent(mdToHtml(body, resolveAsset), { emitUpdate: false });
+    editor.commands.setContent(mdToHtml(body, resolveAsset, knownLinks), { emitUpdate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, noteId, reloadKey]);
 
@@ -124,7 +138,17 @@ export function Editor({ noteId, reloadKey, body, onChange, resolveAsset }: Prop
           <span>Không dán được ảnh: {pasteError}</span>
         </div>
       ) : null}
-      <EditorContent editor={editor} />
+      <div
+        className="editor-click-layer"
+        onClick={(e) => {
+          const chip = (e.target as HTMLElement).closest("[data-wiki]");
+          if (!chip) return;
+          e.preventDefault();
+          onOpenWiki?.(chip.getAttribute("data-wiki") ?? "");
+        }}
+      >
+        <EditorContent editor={editor} />
+      </div>
     </>
   );
 }

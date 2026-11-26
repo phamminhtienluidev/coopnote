@@ -744,6 +744,37 @@ export function App() {
     [activePath, view, flush],
   );
 
+  /** Tập tên note đang có — chip [[...]] không khớp sẽ hiện nét đứt. */
+  const knownLinks = useMemo(() => {
+    const set = new Set<string>();
+    for (const note of noteOptions) {
+      set.add(note.title.toLowerCase());
+      set.add(note.path.toLowerCase().replace(/\.md$/, ""));
+      set.add(note.path.toLowerCase());
+    }
+    return set;
+  }, [noteOptions]);
+
+  /** Bấm chip [[Tên note]] → mở note khớp tiêu đề hoặc đường dẫn. */
+  const openWikiTarget = useCallback(
+    (target: string) => {
+      const key = target.trim().toLowerCase();
+      const bare = key.replace(/\.md$/, "");
+      const hit = noteOptions.find(
+        (note) =>
+          note.title.toLowerCase() === key ||
+          note.path.toLowerCase() === key ||
+          note.path.toLowerCase().replace(/\.md$/, "") === bare,
+      );
+      if (hit) {
+        openNote(hit.path);
+        return;
+      }
+      setSaveError(`Chưa có ghi chú "${target}" để mở.`);
+    },
+    [noteOptions, openNote],
+  );
+
   /** Chọn tab; tab trống hiện màn "chưa chọn ghi chú". */
   const selectTab = useCallback(
     (id: string) => {
@@ -1173,6 +1204,8 @@ export function App() {
                   openNote(path);
                   setView("doc");
                 }}
+                knownLinks={knownLinks}
+                onOpenWiki={openWikiTarget}
                 onSetProp={(key, value) => void applyProp(key, value)}
                 onRemoveProp={(key) => void applyProp(key, null)}
                 onCreateNote={() => void createNote()}
@@ -1223,6 +1256,8 @@ export function App() {
                   openNote(path);
                   setView("doc");
                 }}
+                knownLinks={knownLinks}
+                onOpenWiki={openWikiTarget}
                 onSetProp={(key, value) => void applyProp(key, value)}
                 onRemoveProp={(key) => void applyProp(key, null)}
                 onCreateNote={() => void createNote()}

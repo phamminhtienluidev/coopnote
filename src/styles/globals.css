@@ -1370,3 +1370,24 @@
   color: var(--muted-fg);
   text-decoration: line-through;
 }
+/* ---------------------------------------------------------------------------
+   Wiki link trong editor: chip gọn, chỉ hiện tên note (không có [[ ]])
+   --------------------------------------------------------------------------- */
+.wikilink {
+  color: var(--accent);
+  padding: 0 1px;
+  border-radius: 3px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.wikilink:hover {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+/* Link trỏ tới note chưa tồn tại: nét đứt, màu dịu hơn */
+.wikilink[data-missing="true"] {
+  color: var(--muted-fg);
+  text-decoration-style: dashed;
+}

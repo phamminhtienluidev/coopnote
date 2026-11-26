@@ -53,6 +53,10 @@ interface Props {
   onOpenNote?: (path: string) => void;
   /** `.assets/…` → URL hiển thị được trong webview. */
   resolveAsset?: (rel: string) => string;
+  /** Tên note đang tồn tại (chữ thường) — chip [[...]] gãy sẽ khác màu. */
+  knownLinks?: Set<string>;
+  /** Bấm chip [[...]] → mở note đích. */
+  onOpenWiki?: (target: string) => void;
   /** Sửa / thêm một prop frontmatter (byte-safe, chỉ đổi đúng dòng). */
   onSetProp?: (key: string, value: string) => void;
   /** Xoá một prop frontmatter. */
@@ -75,6 +79,8 @@ export function DocView({
   resolveAsset,
   onSetProp,
   onRemoveProp,
+  knownLinks,
+  onOpenWiki,
   onCreateNote,
 }: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
@@ -255,6 +261,8 @@ export function DocView({
           body={doc.body}
           onChange={(html) => onChange({ kind: "html", value: html })}
           resolveAsset={resolveAsset}
+          knownLinks={knownLinks}
+          onOpenWiki={onOpenWiki}
         />
       ) : (
         <textarea
