@@ -296,7 +296,6 @@ impl Vault {
     }
 
     /// Đọc note để index: bỏ toàn bộ bước comrak → nhanh hơn nhiều khi quét 10k file.
-
     pub fn read_for_index(&self, rel: &str) -> Result<IndexNote> {
         let (_abs, _raw, parsed, title) = self.load(rel)?;
         Ok(IndexNote {
