@@ -33,9 +33,7 @@ type Theme = "light" | "dark";
 const AUTOSAVE_MS = 800;
 /** Bỏ qua event watcher do chính app vừa ghi (tránh reset con trỏ). */
 const SELF_WRITE_GRACE_MS = 1200;
-/** Tự động kiểm tra + kéo bản mới khi có người push (không cần bấm). ADR-023. */
-const AUTO_SYNC_MS = 30_000;
-/** Lần kiểm tra đầu sau khi mở app (chờ vault/watcher ổn định). */
+/** Kiểm tra remote một lần sau khi mở vault (không timer). */
 const AUTO_SYNC_FIRST_MS = 4_000;
 /** Đã bấm "Để sau" cho gợi ý gắn repo cá nhân. */
 const DEVICE_HINT_KEY = "coopnote:hide-device-hint";
@@ -225,13 +223,14 @@ export function App() {
   }, [loadVault]);
 
   /**
-   * Tự động nhận bản mới: kiểm tra remote rồi kéo khi có commit mới (ADR-023).
+   * Kiểm tra remote **một lần** khi mở vault (không timer, không chạy nền).
    *
-   * Tự động nhưng **không liều**:
-   * - bỏ qua khi đang gõ/chưa lưu (`dirty`, đang `saving`)
-   * - bỏ qua khi đang giải quyết xung đột
-   * - mất mạng thì im lặng, lần sau thử lại
-   * - kéo về mà có xung đột thì mở panel để người dùng chọn, không tự giải quyết
+   * Vì sao không polling: người dùng không muốn có tác vụ nền lặp lại. Muốn biết
+   * "vừa có người push" ngay lập tức thì phải có kênh push từ server (webhook
+   * GitHub → server → client) — chưa làm, xem ADR-024.
+   *
+   * Chỉ kéo khi thật sự an toàn: không đang gõ/chưa lưu, không đang xung đột.
+   * Kéo về mà xung đột thì mở panel cho người dùng chọn, không tự giải quyết.
    */
   const syncConfigured = Boolean(sync?.configured);
 
@@ -239,7 +238,7 @@ export function App() {
     if (!auth?.signedIn || !syncConfigured) return;
     let cancelled = false;
 
-    const syncNow = async () => {
+    const checkOnce = async () => {
       if (cancelled) return;
       if (syncRef.current?.mergeInProgress || conflictRef.current) return;
       if (dirty.current || saveStateRef.current === "saving") return;
@@ -254,30 +253,21 @@ export function App() {
         if (cancelled) return;
         setSync(pulled);
         if (pulled.state === "conflict") {
-          // Có xung đột thật: để người dùng chọn, KHÔNG tự giải quyết.
           setSyncOpen(true);
           return;
         }
         setDataVersion((v) => v + 1);
         void refreshGit();
       } catch {
-        // Mất mạng / server chưa sẵn sàng: im lặng, tick sau thử lại.
+        // Mất mạng: im lặng, người dùng có thể bấm "Kiểm tra bản mới".
       }
     };
 
-    const first = window.setTimeout(() => void syncNow(), AUTO_SYNC_FIRST_MS);
-    const timer = window.setInterval(() => void syncNow(), AUTO_SYNC_MS);
-    // Quay lại app sau khi đi chỗ khác → kiểm tra ngay, không chờ hết chu kỳ.
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void syncNow();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-
+    // Một lần duy nhất, chờ vault mở xong. KHÔNG setInterval.
+    const timer = window.setTimeout(() => void checkOnce(), AUTO_SYNC_FIRST_MS);
     return () => {
       cancelled = true;
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.clearTimeout(timer);
     };
   }, [auth?.signedIn, syncConfigured, refreshGit]);
 

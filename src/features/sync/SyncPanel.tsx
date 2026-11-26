@@ -327,8 +327,8 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
           </div>
 
           <p className="mt-2" style={{ color: "var(--muted-fg)", fontSize: 11 }}>
-            Tự động kiểm tra và kéo bản mới mỗi 30 giây khi đã đăng nhập (và ngay khi quay lại app).
-            Đẩy lên remote vẫn phải bấm.
+            Kiểm tra một lần khi mở app. Muốn nhận ngay khi đồng đội push cần kênh push từ server
+            (chưa có). Đẩy lên remote luôn phải bấm.
           </p>
 
           {status?.mergeInProgress ? (

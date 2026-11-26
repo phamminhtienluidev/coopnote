@@ -404,30 +404,43 @@ nếu quên, app chạy local-only và không có team/sync.
 
 ---
 
-## ADR-023 · Tự động nhận bản mới khi có người push (không cần bấm)
+## ADR-023 · Không chạy tác vụ nền: chỉ kiểm tra 1 lần khi mở
 
-**Trạng thái:** Đã chốt (2026-11-26) — thay bản nháp trước đó (nói ngược)
+**Trạng thái:** Đã chốt (2026-11-26) — thay bản nháp trước (polling 30 giây)
 
-**Quyết định:** Khi vault đã gắn repo và người dùng đã đăng nhập, app **tự động**:
+**Quyết định:** App **không** có timer, không polling, không vòng lặp nền. Khi mở vault (và đã đăng
+nhập) app kiểm tra remote **một lần**, nếu có commit mới thì kéo về. Sau đó chỉ thay đổi khi:
 
-1. gọi `sync_check` (chỉ `fetch` ref, không đụng file) — 4 giây sau khi mở app, mỗi **30 giây**,
-   và ngay khi quay lại app (visibilitychange);
-2. nếu `behind > 0` thì gọi `sync_pull` (fast-forward hoặc merge) — **không cần người dùng bấm**.
+- người dùng bấm **Kiểm tra bản mới** / **Kéo từ remote** / **Đẩy lên remote**;
+- hoặc có tín hiệu push từ server (chưa làm — ADR-024).
 
-**Không tự động:**
-- **push** — vẫn phải bấm "Đẩy lên remote" (tránh đẩy nhầm khi đang thử nghiệm).
-- **giải quyết xung đột** — pull trả `conflict` thì mở panel cho người dùng chọn ours/theirs/custom.
+**Chặn an toàn:** không kéo khi đang gõ/chưa lưu, đang xung đột, hoặc đang lưu. Kéo về mà xung đột
+thì mở panel cho người dùng chọn, không tự giải quyết. Push luôn thủ công.
 
-**Chặn an toàn (không kéo khi):**
-- đang gõ / chưa lưu (`dirty`, `saveState = saving`) — chờ lưu xong mới kéo;
-- đang có conflict chưa xử lý;
-- mất mạng — im lặng, chu kỳ sau thử lại.
+**Lý do:** người dùng không muốn có tác vụ chạy nền lặp lại.
 
-**Lý do:** người dùng muốn thấy bản mới của đồng đội mà không phải thao tác thủ công.
+**Hệ quả:** bản mới của đồng đội **không hiện ngay** khi họ push; chỉ có khi mở app, bấm tay, hoặc
+khi ADR-024 được làm.
 
-**Hệ quả:**
-- File đang mở có thể bị cập nhật sau khi kéo; watcher nạp lại nội dung. Nếu đang gõ thì lần kéo đó
-  bị bỏ qua nên không mất chữ.
-- Nút **Kiểm tra bản mới** vẫn còn để kiểm tra ngay; `lastCheckedAt` lấy từ mtime `.git/FETCH_HEAD`.
-- Test `check_remote_only_fetches_refs` chứng minh `sync_check` chỉ fetch, không merge;
-  việc kéo là bước riêng, có kiểm tra điều kiện ở UI.
+---
+
+## ADR-024 · Kênh push để nhận bản mới ngay (đề xuất, CHƯA làm)
+
+**Trạng thái:** Đề xuất — cần quyết định + điều kiện triển khai
+
+**Vấn đề:** muốn "chỉ gọi đúng 1 lần khi có người push" mà không polling thì phải có ai đó **báo**
+cho app biết. Git không tự báo; GitHub chỉ báo cho server qua webhook.
+
+**Đề xuất:**
+1. GitHub App bật event **`push`** (Settings → Permissions & events; có thể phải chấp nhận lại
+   installation).
+2. Backend nhận webhook `push` (đã có sẵn endpoint + verify HMAC) → tra repo/team → phát sự kiện
+   cho các client đang kết nối qua **SSE** (một kết nối giữ mở, không timer).
+3. Client Rust mở SSE khi đã đăng nhập; nhận sự kiện thì gọi `sync_check` + `sync_pull` **một lần**.
+4. Mất kết nối → fallback: kiểm tra 1 lần khi mở app (ADR-023).
+
+**Điều kiện:** webhook cần URL **HTTPS công khai** → phải deploy backend (VPS/domain) hoặc tunnel.
+Chưa deploy thì chỉ code + test local được, không chạy thật.
+
+**Ước lượng:** backend (SSE + fan-out + xử lý webhook `push` + test) ~0,5–1 ngày; client SSE ~0,5 ngày;
+cấu hình GitHub App + deploy ~0,5 ngày.
