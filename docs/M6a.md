@@ -102,5 +102,6 @@ Migration `0006`: `users.public_id`, bảng `invites` chuyển sang `invitee_id`
 Kiểm chứng: backend **72/72** test, smoke **19/19** bước
 (`npm run smoke`: đăng ký → team → tra ID → mời → thấy trong tài khoản → accept).
 
-**Còn lại:** client Rust + `TeamPanel` vẫn đang gọi API cũ (`{email}`), nên UI
-mời hiện chưa dùng được cho tới khi cập nhật.
+**Còn lại:** badge đếm lời mời ở status bar (hiện chỉ hiện trong `TeamPanel`) và bấm thử UI thật.
+Client Rust + `TeamPanel` đã cập nhật: hiện ID của mình + sao chép, tra ID trước khi mời,
+danh sách "Lời mời của bạn" với Tham gia / Từ chối.
