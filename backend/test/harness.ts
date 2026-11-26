@@ -33,6 +33,8 @@ export function createEnv(): Env {
     GITHUB_APP_PRIVATE_KEY: TEST_APP_KEY,
     GITHUB_APP_SLUG: "coopnote-app",
     GITHUB_WEBHOOK_SECRET: "test-webhook-secret",
+    GOOGLE_CLIENT_ID: "test-google-client.apps.googleusercontent.com",
+    GOOGLE_CLIENT_SECRET: "test-google-client-secret",
     APP_DEEP_LINK: "coopnote://github/ok",
   };
 }

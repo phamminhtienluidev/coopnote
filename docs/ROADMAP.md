@@ -50,6 +50,10 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 >
 > **Màn Cài đặt trong app** đã có: nhập địa chỉ server, không cần biến môi trường
 > (`settings.json` trong app data dir; đổi server thì xoá token cũ, không đụng ghi chú).
+>
+> **Đăng nhập Google (server xong 2026-11-26)**: `POST /auth/google` + migration 0005 +
+> 8 test (stub Google). Giữ cả email/mật khẩu; quy tắc liên kết tài khoản chống chiếm
+> đã có test. Còn client PKCE + nút UI + nhận lời mời không cần link — xem `docs/GOOGLE-LOGIN.md`.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.

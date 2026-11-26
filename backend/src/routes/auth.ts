@@ -6,9 +6,16 @@ import {
   type Env,
 } from "../env";
 import { sendAuthMail, type AuthMailKind } from "../lib/email";
+import { exchangeGoogleCode, type GoogleIdentity } from "../lib/google-auth";
 import { newId, newSecret, sha256Hex, timingSafeEqual } from "../lib/ids";
 import { signAccessToken } from "../lib/jwt";
-import { burnPasswordTime, hashPassword, verifyPassword } from "../lib/password";
+import {
+  burnPasswordTime,
+  hasPassword,
+  hashPassword,
+  NO_PASSWORD_HASH,
+  verifyPassword,
+} from "../lib/password";
 import { checkRateLimit } from "../lib/rate-limit";
 import {
   clientIp,
@@ -30,6 +37,8 @@ interface UserRow {
   password_hash: string;
   display_name: string | null;
   created_at: number;
+  /** Chỉ có ở tài khoản đăng nhập Google (migration 0005). */
+  google_sub?: string | null;
 }
 
 interface SessionRow {
@@ -206,8 +215,130 @@ auth.post("/login", async (c) => {
     return c.json({ error: "invalid_credentials" }, 401);
   }
 
+  if (!hasPassword(user.password_hash)) {
+    // Tài khoản chỉ đăng nhập Google: vẫn tốn thời gian như một lần verify thật
+    // để không tiết lộ loại tài khoản qua thời gian phản hồi.
+    await burnPasswordTime(password);
+    return c.json({ error: "invalid_credentials" }, 401);
+  }
+
   const ok = await verifyPassword(password, user.password_hash);
   if (!ok) return c.json({ error: "invalid_credentials" }, 401);
+
+  const deviceName = parseDisplayName(body["deviceName"]);
+  const { sessionId, refreshToken } = await createSession(c.env, user.id, deviceName);
+  const accessToken = await signAccessToken(
+    c.env.AUTH_SECRET,
+    { sub: user.id, sid: sessionId },
+    intVar(c.env.ACCESS_TTL_SECONDS, 900),
+  );
+
+  return c.json({ accessToken, refreshToken, user: userDto(user) });
+});
+
+/**
+ * POST /auth/google — đổi authorization code (PKCE) thành phiên của coopnote.
+ *
+ * Google chỉ chứng minh danh tính; access/refresh token vẫn do server này cấp nên
+ * team/invite/GitHub không phải đổi gì.
+ */
+auth.post("/google", async (c) => {
+  const ip = clientIp(c.req.raw.headers);
+  const limited = await checkRateLimit(c.env.DB, `google:ip:${ip}`, 60, 900);
+  if (!limited.allowed) return tooMany(c, limited.remaining);
+
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const readText = (key: string, max: number): string | null => {
+    const value = body[key];
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    return trimmed.length === 0 || trimmed.length > max ? null : trimmed;
+  };
+
+  const code = readText("code", 2048);
+  const codeVerifier = readText("codeVerifier", 128);
+  const redirectUri = readText("redirectUri", 300);
+  const nonce = readText("nonce", 128);
+  if (!code || !codeVerifier || !redirectUri || !nonce) {
+    return c.json({ error: "invalid_google_request" }, 400);
+  }
+  if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) {
+    return c.json({ error: "google_not_configured" }, 400);
+  }
+
+  let identity: GoogleIdentity;
+  try {
+    identity = await exchangeGoogleCode(c.env, { code, codeVerifier, redirectUri, nonce });
+  } catch {
+    // Không trả chi tiết (cấu hình? Google lỗi? token sai?) — tránh dò thông tin.
+    return c.json({ error: "google_auth_failed" }, 401);
+  }
+  if (!identity.emailVerified) {
+    return c.json({ error: "google_email_unverified" }, 403);
+  }
+
+  const now = nowSec();
+  const columns =
+    "id, email, email_verified_at, password_hash, display_name, created_at, google_sub";
+
+  let user = await c.env.DB.prepare(`SELECT ${columns} FROM users WHERE google_sub = ?`)
+    .bind(identity.sub)
+    .first<UserRow>();
+
+  if (!user) {
+    const byEmail = await c.env.DB.prepare(`SELECT ${columns} FROM users WHERE email = ?`)
+      .bind(identity.email)
+      .first<UserRow>();
+
+    if (byEmail) {
+      // Google đã chứng minh quyền sở hữu email này.
+      // Nếu tài khoản cũ CHƯA xác nhận → xoá mật khẩu của người đăng ký trước,
+      // tránh kịch bản đăng ký trước email người khác rồi chiếm tài khoản.
+      const nextHash =
+        byEmail.email_verified_at === null ? NO_PASSWORD_HASH : byEmail.password_hash;
+      await c.env.DB.prepare(
+        `UPDATE users
+            SET google_sub = ?,
+                email_verified_at = COALESCE(email_verified_at, ?),
+                password_hash = ?
+          WHERE id = ?`,
+      )
+        .bind(identity.sub, now, nextHash, byEmail.id)
+        .run();
+      user = {
+        ...byEmail,
+        google_sub: identity.sub,
+        email_verified_at: byEmail.email_verified_at ?? now,
+        password_hash: nextHash,
+      };
+    } else {
+      const userId = newId();
+      await c.env.DB.prepare(
+        `INSERT INTO users
+           (id, email, email_verified_at, password_hash, display_name, created_at, google_sub)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          userId,
+          identity.email,
+          now,
+          NO_PASSWORD_HASH,
+          identity.displayName,
+          now,
+          identity.sub,
+        )
+        .run();
+      user = {
+        id: userId,
+        email: identity.email,
+        email_verified_at: now,
+        password_hash: NO_PASSWORD_HASH,
+        display_name: identity.displayName,
+        created_at: now,
+        google_sub: identity.sub,
+      };
+    }
+  }
 
   const deviceName = parseDisplayName(body["deviceName"]);
   const { sessionId, refreshToken } = await createSession(c.env, user.id, deviceName);

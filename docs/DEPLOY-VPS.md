@@ -85,6 +85,7 @@ Hoặc **không cần biến môi trường**: mở app → biểu tượng ⚙ 
 | `ACCESS_TTL_SECONDS` | `900` | |
 | `REFRESH_TTL_SECONDS` | `2592000` | 30 ngày |
 | `GITHUB_APP_ID` / `_PRIVATE_KEY` / `_SLUG` / `_WEBHOOK_SECRET` | — | chỉ cần khi dùng GitHub |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | đăng nhập Google; secret chỉ ở server |
 | `APP_DEEP_LINK` | `coopnote://github/ok` | |
 
 ## 4. Ubuntu VPS (khi có máy thật)

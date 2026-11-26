@@ -15,6 +15,9 @@ export interface Env {
   GITHUB_APP_PRIVATE_KEY?: string;
   GITHUB_APP_SLUG?: string;
   GITHUB_WEBHOOK_SECRET?: string;
+  /** Google OAuth (desktop app) — client_secret chỉ nằm ở server. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   /** Deep link quay về app sau khi cài GitHub App. */
   APP_DEEP_LINK?: string;
 }
