@@ -20,8 +20,9 @@ middleware — chỉ khác entrypoint (`src/server.ts` thay cho `src/index.ts`) 
 ## 1. Vì sao cần đường này
 
 Workers Free giới hạn **10 ms CPU/request**; Argon2id 19 MiB/2 vòng đo được **55–60 ms**
-(xem `docs/DEPLOY.md` mục 9). Node không có giới hạn đó, nên **không phải hạ tham số bảo mật**.
-Đổi lại: bạn tự lo patch OS, TLS, backup, uptime.
+(xem `docs/DEPLOY.md` mục 9). Nhưng lý do quyết định mạnh hơn: **`hash-wasm` không chạy được
+trên Workers** — Workers cấm compile WASM từ bytes, nên auth trả 1101 kể cả gói Paid.
+Node không có cả hai rào cản đó.
 
 ## 2. Chạy trên chính máy dev (cách nhanh nhất để test thật)
 

@@ -1,8 +1,11 @@
-# Worker đo CPU cho Argon2id (dùng 1 lần rồi xoá)
+# Worker tái hiện lỗi chặn của Workers (dùng 1 lần rồi xoá)
 #
-# Mục đích: trả lời câu hỏi "Argon2id 19 MiB / 2 vòng có vừa 10 ms CPU
-# của Workers Free không?" mà KHÔNG cần deploy backend, không cần D1,
-# không cần secret, không cần thẻ tín dụng.
+# Kết quả đo 2026-11-26 trên Workers thật:
+#   /ping → 200
+#   /hash → 500 "CompileError: WebAssembly.compile(): Wasm code generation
+#           disallowed by embedder"
+# Tức là hash-wasm KHÔNG chạy được trên Workers ở bất kỳ gói nào.
+# Probe giữ lại để người sau tái hiện nhanh, không phải để đo CPU nữa.
 #
 # Deploy:  npx wrangler deploy -c probe/wrangler.toml
 # Xoá:     npx wrangler delete -c probe/wrangler.toml

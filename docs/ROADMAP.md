@@ -42,8 +42,11 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 
 > **Backend không còn bị chặn bởi Cloudflare** (ADR-022): cùng app Hono chạy được trên
 > Node + SQLite (`docs/DEPLOY-VPS.md`). Đã smoke 18/18 bước auth → team → invite trên máy
-> dev; backend test trên adapter production **66/66**. Workers Free vẫn vượt 10 ms CPU
-> (Argon2id đo 55–60 ms) nên nếu chọn Workers phải dùng gói Paid.
+> dev; backend test trên adapter production **66/66**.
+>
+> ⛔ **Đường Workers đã đo trên Workers thật (2026-11-26): không dùng được cho auth.**
+> `hash-wasm` bị chặn compile WASM lúc chạy → 1101, kể cả gói Paid. Muốn quay lại Workers phải
+> viết lại tầng hash (import `.wasm` tĩnh hoặc PBKDF2) — xem `docs/DEPLOY.md` mục 9.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.

@@ -324,6 +324,8 @@ dùng app local được, chỉ chặn tạo team/share · Q4 auto-commit bật 
 
 **Trạng thái:** Đã chốt (2026-11-25) — thay câu hỏi B1 · **mở rộng bởi ADR-022**: cùng app
 chạy được trên Node + SQLite (VPS/máy dev)
+· ⛔ **2026-11-26: đường Workers bị chặn cho auth** (Argon2id/`hash-wasm` không compile được WASM
+trên Workers — xem đính chính bên dưới), nên ADR-022 trở thành đường chạy chính
 
 **Quyết định:** Backend (auth, team, invite, mint token GitHub) viết bằng **TypeScript trên
 Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client gọi API qua Rust core.
@@ -332,6 +334,10 @@ Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client 
 - $0 khi chưa có user; không phải trông VPS, không phải lo TLS/backup/uptime.
 - D1 là SQLite → cùng mô hình dữ liệu với index local, dễ đọc/kiểm tra.
 - Argon2id chạy được bằng WASM (`hash-wasm`), JWT bằng `jose`; đã kiểm bằng 16 test.
+  ⚠️ **Sai — đính chính 2026-11-26:** 16 test đó chạy trên **Node**, không phải workerd. Trên
+  Workers thật, `hash-wasm` ném `CompileError: WebAssembly.compile(): Wasm code generation
+  disallowed by embedder` → mọi request auth trả **1101**. Workers **cấm compile WASM từ bytes**;
+  WASM phải import như module lúc build. Xem ADR-022 và `docs/DEPLOY.md` mục 9.
 
 **Hệ quả / rủi ro chấp nhận:**
 - Repo có thêm một ngôn ngữ (TS) bên cạnh Rust — chấp nhận để đổi lấy vận hành bằng 0.
@@ -369,9 +375,10 @@ nếu quên, app chạy local-only và không có team/sync.
 - Node ≥ 24 + `node:sqlite` (`npm run build:node && npm start`) — trên VPS hoặc chính máy dev.
 
 **Lý do:**
-- Workers Free giới hạn **10 ms CPU/request**; Argon2id 19 MiB/2 vòng đo được **55–60 ms**
-  → đăng ký/đăng nhập bị `exceededCpu` (1102). Hai lựa chọn trung thực: trả $5/tháng, hoặc bỏ
-  giới hạn CPU của Workers. Không được hạ tham số hash (dưới OWASP).
+- Workers Free giới hạn **10 ms CPU/request**; Argon2id 19 MiB/2 vòng đo được **55–60 ms**.
+- **Quan trọng hơn (phát hiện 2026-11-26):** `hash-wasm` **không chạy được trên Workers** —
+  nó compile WASM từ bytes lúc chạy, Workers cấm (`Wasm code generation disallowed by embedder`)
+  → mọi request auth trả **1101**, kể cả gói Paid. Vậy đường Workers không chỉ "tốn tiền là xong".
 - Bề mặt phụ thuộc Cloudflare của backend rất nhỏ: chỉ dùng `prepare/bind/first/all/run/batch/exec`,
   không KV/R2/Durable Object/Queues. Adapter ~180 dòng là đủ.
 - Máy dev làm "VPS" mở khoá test thật ngay: auth → team → invite → (sau này) GitHub → sync,
@@ -391,4 +398,6 @@ nếu quên, app chạy local-only và không có team/sync.
   trước tấn công offline.
 - Chuyển sang Supabase Auth — CPU Worker giảm còn ~1–2 ms nhưng đổi kiến trúc (bỏ `users`/`sessions`
   nội bộ), mất thu hồi token tức thì, phụ thuộc project Free bị pause sau 7 ngày ít hoạt động.
-- Chỉ dùng Workers Paid — vẫn hợp lệ; ADR-022 chỉ thêm đường, không cấm.
+- Chỉ dùng Workers Paid — **không đủ**: trả tiền không sửa được lỗi compile WASM. Muốn dùng
+  Workers phải viết lại tầng hash (import `.wasm` tĩnh hoặc chuyển PBKDF2/WebCrypto) — ~1–2 ngày
+  và vẫn phải trả phí vì PBKDF2 600k vòng > 10 ms.
