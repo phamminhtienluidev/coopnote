@@ -322,7 +322,8 @@ dùng app local được, chỉ chặn tạo team/share · Q4 auto-commit bật 
 
 ## ADR-020 · Backend: Cloudflare Workers (TypeScript)
 
-**Trạng thái:** Đã chốt (2026-11-25) — thay câu hỏi B1
+**Trạng thái:** Đã chốt (2026-11-25) — thay câu hỏi B1 · **mở rộng bởi ADR-022**: cùng app
+chạy được trên Node + SQLite (VPS/máy dev)
 
 **Quyết định:** Backend (auth, team, invite, mint token GitHub) viết bằng **TypeScript trên
 Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client gọi API qua Rust core.
@@ -335,8 +336,9 @@ Cloudflare Workers**, dữ liệu ở **D1**, secret ở Workers Secret. Client 
 **Hệ quả / rủi ro chấp nhận:**
 - Repo có thêm một ngôn ngữ (TS) bên cạnh Rust — chấp nhận để đổi lấy vận hành bằng 0.
 - Phụ thuộc Cloudflare: muốn rời đi phải viết lại tầng HTTP + đổi D1 sang Postgres/SQLite khác.
-- Giới hạn CPU free tier 10ms/request: Argon2id 19 MiB/2 vòng có thể chạm ngưỡng → cần đo trên
-  Workers thật trước khi mở đăng ký công khai; nếu vượt thì giảm `memorySize` hoặc dùng paid plan.
+- Giới hạn CPU free tier 10 ms/request. Đo thật (2026-11-26, `hash-wasm` WASM): Argon2id
+  19 MiB/2 vòng = **60 ms hash / 54 ms verify**, tức vượt khoảng 6 lần. **Không hạ tham số
+  cho vừa 10 ms** (phải xuống ~3 MiB, dưới mức tối thiểu OWASP) → dùng paid plan hoặc ADR-022.
 - Test hiện chạy trên Node + `node:sqlite` (SQLite thật), **không phải workerd** → phải smoke test
   trên Workers trước khi deploy.
 ---
@@ -354,3 +356,39 @@ biến môi trường là bật đúng luồng bắt buộc đăng nhập.
 
 **Hệ quả:** bản phát hành phải set `COOPNOTE_API_URL` (hoặc build-time config) trước khi gửi user;
 nếu quên, app chạy local-only và không có team/sync.
+---
+
+## ADR-022 · Backend chạy được trên Node + SQLite (VPS/máy dev), giữ Workers là tuỳ chọn
+
+**Trạng thái:** Đã chốt (2026-11-26) — mở rộng ADR-020, không thay thế
+
+**Quyết định:** Giữ nguyên app Hono và toàn bộ route. Thêm **entrypoint thứ hai** cho Node
+(`src/server.ts`) và **adapter D1 → SQLite** (`src/db/sqlite.ts`), để cùng một codebase chạy được:
+
+- Cloudflare Workers + D1 (`src/index.ts`, `wrangler deploy`) — như ADR-020;
+- Node ≥ 24 + `node:sqlite` (`npm run build:node && npm start`) — trên VPS hoặc chính máy dev.
+
+**Lý do:**
+- Workers Free giới hạn **10 ms CPU/request**; Argon2id 19 MiB/2 vòng đo được **55–60 ms**
+  → đăng ký/đăng nhập bị `exceededCpu` (1102). Hai lựa chọn trung thực: trả $5/tháng, hoặc bỏ
+  giới hạn CPU của Workers. Không được hạ tham số hash (dưới OWASP).
+- Bề mặt phụ thuộc Cloudflare của backend rất nhỏ: chỉ dùng `prepare/bind/first/all/run/batch/exec`,
+  không KV/R2/Durable Object/Queues. Adapter ~180 dòng là đủ.
+- Máy dev làm "VPS" mở khoá test thật ngay: auth → team → invite → (sau này) GitHub → sync,
+  không cần chờ mua VPS hay thẻ tín dụng.
+
+**Hệ quả:**
+- `batch()` phải là **transaction thật** (bản test cũ chạy từng câu rời → sai ngữ nghĩa D1).
+- Bật `PRAGMA foreign_keys = ON` (D1 bật; SQLite mặc định tắt) — test cũ che mất lỗi khoá ngoại.
+- Migration cần bảng theo dõi `schema_migrations`: các file `.sql` **không idempotent**
+  (`0004` drop bảng), chạy lại toàn bộ mỗi lần khởi động sẽ hỏng dữ liệu.
+- Test backend chạy trên **adapter production** (66/66) thay vì shim riêng → code test = code deploy.
+- Vận hành trên VPS là của người dùng: patch OS, TLS (Caddy), backup (`VACUUM INTO`), uptime.
+- SQLite một process/một file; không chạy nhiều instance cùng DB. Quy mô team nhỏ: đủ.
+
+**Phương án bị loại:**
+- Hạ Argon2id xuống ~3 MiB cho vừa 10 ms — dưới mức tối thiểu OWASP, mất phần lớn tác dụng
+  trước tấn công offline.
+- Chuyển sang Supabase Auth — CPU Worker giảm còn ~1–2 ms nhưng đổi kiến trúc (bỏ `users`/`sessions`
+  nội bộ), mất thu hồi token tức thì, phụ thuộc project Free bị pause sau 7 ngày ít hoạt động.
+- Chỉ dùng Workers Paid — vẫn hợp lệ; ADR-022 chỉ thêm đường, không cấm.

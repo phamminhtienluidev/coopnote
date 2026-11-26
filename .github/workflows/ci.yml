@@ -47,6 +47,42 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # Chạy đúng bản sẽ deploy lên VPS: bundle Node + SQLite thật, rồi smoke test
+  # toàn luồng auth → team → invite. Không cần Cloudflare, không cần workerd.
+  backend-node:
+    name: backend (node + sqlite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTH_SECRET: ci-secret-0123456789-0123456789-0123456789
+      ENVIRONMENT: development
+      PORT: "8787"
+      COOPNOTE_DB: ${{ runner.temp }}/coopnote-ci.sqlite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build:node
+      - name: Khởi động server và smoke test
+        run: |
+          node dist/server.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8787/healthz > /dev/null; then break; fi
+            sleep 0.5
+          done
+          node scripts/smoke-local.mjs
+      - name: In log nếu thất bại
+        if: failure()
+        run: cat "$RUNNER_TEMP/server.log"
+
   rust:
     name: rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

@@ -4,6 +4,8 @@
 
 # Node
 node_modules/
+/backend/dist/
+/backend/data/
 /dist/
 .env
 .env.local

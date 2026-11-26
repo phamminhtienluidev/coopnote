@@ -8,9 +8,16 @@
     "typecheck": "tsc --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply coopnote --local",
     "db:migrate:remote": "wrangler d1 migrations apply coopnote --remote",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:node": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.mjs",
+    "start": "node dist/server.mjs",
+    "serve": "npm run build:node && npm run start",
+    "dev:code": "node scripts/dev-code.mjs",
+    "smoke": "node scripts/smoke-local.mjs",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
     "hash-wasm": "^4.13.0",
     "hono": "^4.13.22",
     "jose": "^6.2.18"
@@ -18,6 +25,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261125.1",
     "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "5.9.3",
     "vitest": "^4.1.12",
     "wrangler": "^4.168.0"

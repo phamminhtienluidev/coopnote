@@ -17,7 +17,7 @@ Quy ước:
 
 ---
 
-## Trạng thái (cập nhật 2026-11-25)
+## Trạng thái (cập nhật 2026-11-26)
 
 Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa làm
 
@@ -30,7 +30,7 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 4 | **M3** — Table + Kanban | 🟢 | `set_prop` đổi đúng 1 dòng (test byte), `Index::page/sync_one`, Table virtualized, Kanban dnd + hoàn tác; `docs/M3.md` | đánh đổi: chưa sort trong cột, chưa sửa cell inline, undo 1 bước |
 | 5 | **M4** — Search + backlinks | 🟢 | FTS5 bỏ dấu, snippet, backlinks, link mồ côi, palette tìm trong nội dung; `docs/M4.md` | `[[...]]` chưa click được trong editor; chưa tạo note từ link mồ côi |
 | 6 | **M5** — Git local | 🟡 gate đạt | CI **6/6 xanh** ([45594881132](https://github.com/phamminhtienluidev/coopnote/actions/runs/45594881132)): 70/70 test ubuntu+macOS, 69/69 Windows, clippy/fmt sạch; chaos **100× kill -9** → 12.164 commit, `git fsck --full --strict` sạch, cây sạch; commit 500 file **65 ms**; chặn ghi đè file sửa ngoài (ADR-018); tự phục hồi lock mồ côi (ADR-019); `docs/M5.md` | chỉ còn **bấm thử UI trên app thật** |
-| 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, cron dọn dữ liệu · client: Rust `ureq` + keyring + `AuthGate`; core **75/75**, backend **36/36**; `docs/M5.5.md` | ① provider email (B5) ② deploy theo `docs/DEPLOY.md` + smoke test ③ đo CPU Argon2id ④ bấm thử UI |
+| 7 | **M5.5** — Backend auth | 🟡 code xong | server: Workers + D1 + Argon2id, 10 endpoint, rotate + reuse revoke, cron dọn dữ liệu · client: Rust `ureq` + keyring + `AuthGate`; core **75/75**, backend **36/36**; `docs/M5.5.md` | ① provider email (B5) ② deploy: `docs/DEPLOY-VPS.md` (không giới hạn CPU) hoặc Workers Paid ③ đo CPU Argon2id ✅ 55–60 ms → Free không đủ ④ bấm thử UI |
 | 8 | **M6a** — Team/invite/role | 🟡 gate đạt | server: 11 endpoint (tạo team phải verify, mời theo **email** B3, accept 1 lần, role, chuyển owner, 50 lời mời chờ/team, huỷ lời mời, người ngoài → 404) · UI: `TeamPanel` đầy đủ · **36/36** test backend; `docs/M6a.md` | chỉ còn bấm thử UI trên app thật (cần deploy) |
 | 9 | **M6b** — GitHub App + mint token | 🟡 gate đạt | App 5920848 đã cài · JWT RS256, setup state 10m, webhook HMAC, bind/tạo repo, mint token 1 repo ≤1h · xác minh thật: commit 201/200, repo khác 404, DELETE 204 · UI TeamPanel (link cài, tạo repo, tự dò, bind) · **51/51** test backend; `docs/M6b.md` | ① client clone/pull/push → **M7** ② deploy + webhook URL |
 | 10 | **M6c** — Repo cá nhân | 🟡 code xong | migration 0004: `installation_links` (1 installation dùng cho nhiều team + cá nhân), `repos.user_id`; `GET /me/repo/setup`, `POST /me/repo`, cài App state riêng; token theo chủ sở hữu · client `sync_personal_setup/bind_personal` + UI trong SyncPanel · **57/57** backend (6 ca M6c); `docs/M6c.md` | ① máy thứ 2 clone vào vault trống ② banner "thiết bị khác" ③ chạy thật với GitHub |
@@ -39,6 +39,11 @@ Ký hiệu: 🟢 xong · 🟡 gate đạt nhưng còn mục con · ⬜ chưa là
 | 13 | **M9** — Đóng gói | ⬜ | icon + bundle config có sẵn | ký số, notarize, update path |
 
 **Tiến độ theo số mốc: 10/13.** Theo khối lượng ước tính: ~90%.
+
+> **Backend không còn bị chặn bởi Cloudflare** (ADR-022): cùng app Hono chạy được trên
+> Node + SQLite (`docs/DEPLOY-VPS.md`). Đã smoke 18/18 bước auth → team → invite trên máy
+> dev; backend test trên adapter production **66/66**. Workers Free vẫn vượt 10 ms CPU
+> (Argon2id đo 55–60 ms) nên nếu chọn Workers phải dùng gói Paid.
 
 **Điều kiện để M1 đóng hẳn** (nên làm trước M2 hoặc ngay đầu M2):
 1. Test Telex/VNI bằng bộ gõ thật trên note tiếng Việt.

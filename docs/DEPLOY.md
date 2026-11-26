@@ -4,6 +4,9 @@ Mục tiêu: có `https://<worker>.workers.dev` để app đăng nhập/team ch�
 Thời gian: ~15 phút. Chi phí: **$0** (free tier).
 
 > Chỉ làm bước này khi bạn đã có tài khoản Cloudflare. Tất cả lệnh chạy trong thư mục `backend/`.
+>
+> **Không cần Cloudflare?** Cùng backend đó chạy được trên Node + SQLite (VPS hoặc chính máy bạn)
+> mà không bị giới hạn 10 ms CPU — xem [`docs/DEPLOY-VPS.md`](DEPLOY-VPS.md).
 
 ## 1. Đăng nhập và tạo D1
 
