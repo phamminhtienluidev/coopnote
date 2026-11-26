@@ -1,6 +1,6 @@
-import { createHmac } from "node:crypto";
+import { createHmac, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { repoNameFor, repoNameForUser, signInstallState, signUserInstallState } from "../src/lib/github";
+import { privateKeyToPkcs8, repoNameFor, repoNameForUser, signInstallState, signUserInstallState } from "../src/lib/github";
 import { call, env, resetDb } from "./harness";
 
 const PASSWORD = "mat-khau-du-dai-123";
@@ -648,5 +648,31 @@ describe("M6c — repo cá nhân", () => {
     expect(sentRepos).toEqual(["ghi-chu"]);
 
     expect((await post("/repos/repo-me/token", {}, other.access)).status).toBe(404);
+  });
+});
+describe("App private key", () => {
+  it("GitHub phát PKCS#1 → chuyển được sang PKCS#8 cho jose", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs1", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    expect(privateKey).toContain("BEGIN RSA PRIVATE KEY");
+
+    const pkcs8 = privateKeyToPkcs8(privateKey);
+    expect(pkcs8).toContain("BEGIN PRIVATE KEY");
+    expect(pkcs8).not.toContain("RSA PRIVATE KEY");
+
+    const { importPKCS8 } = await import("jose");
+    await expect(importPKCS8(pkcs8, "RS256")).resolves.toBeTruthy();
+  });
+
+  it("PKCS#8 giữ nguyên, không chuyển lại", () => {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    expect(privateKeyToPkcs8(privateKey)).toBe(privateKey);
   });
 });

@@ -1,3 +1,4 @@
+import { createPrivateKey } from "node:crypto";
 import { SignJWT, importPKCS8, jwtVerify } from "jose";
 import { nowSec, type Env } from "../env";
 
@@ -34,6 +35,19 @@ export interface CreatedRepo {
 /** Kiểu khoá mà jose trả về (WebCrypto CryptoKey) — không cần type DOM. */
 type SigningKey = Awaited<ReturnType<typeof importPKCS8>>;
 
+/**
+ * GitHub phát private key dạng **PKCS#1** (`BEGIN RSA PRIVATE KEY`), còn WebCrypto
+ * / `jose.importPKCS8` chỉ nhận **PKCS#8** (`BEGIN PRIVATE KEY`). Không chuyển thì
+ * việc ký App JWT ném `"pkcs8" must be PKCS#8 formatted string` → không cấp được
+ * token GitHub (đã gặp thật 2026-11-26).
+ */
+export function privateKeyToPkcs8(pem: string): string {
+  if (pem.includes("BEGIN PRIVATE KEY")) return pem;
+  return createPrivateKey(pem)
+    .export({ type: "pkcs8", format: "pem" })
+    .toString();
+}
+
 interface KeyCache {
   pem: string;
   key: SigningKey;
@@ -48,7 +62,7 @@ async function appJwt(env: Env): Promise<string> {
     throw new Error("GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY chưa cấu hình");
   }
   if (!keyCache || keyCache.pem !== pem) {
-    const key = await importPKCS8(pem, "RS256");
+    const key = await importPKCS8(privateKeyToPkcs8(pem), "RS256");
     keyCache = { pem, key };
   }
 

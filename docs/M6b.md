@@ -86,3 +86,13 @@ Tên repo **deterministic** (`coopnote-<team>-<6 ký tự id>`) để link tạo
 - Token trả client: **1 repo**, `contents: write`, hết hạn ≤ 1 giờ, không có quyền admin.
 - `POST /repos/:id/token` kiểm membership **trước** khi mint; người ngoài nhận 404 (không lộ repo tồn tại).
 - Webhook: không có secret → 500 (fail rõ), chữ ký sai → 401, không xử lý payload.
+
+## Sửa lỗi 2026-11-26 — GitHub phát private key PKCS#1
+
+GitHub App trả `pem` dạng **PKCS#1** (`-----BEGIN RSA PRIVATE KEY-----`), còn
+`jose.importPKCS8` / WebCrypto chỉ nhận **PKCS#8** (`-----BEGIN PRIVATE KEY-----`).
+Hệ quả: ký App JWT ném `"pkcs8" must be PKCS#8 formatted string` → `POST /repos/:id/token`
+trả **500**, tức toàn bộ sync GitHub không chạy được.
+
+Đã sửa: `privateKeyToPkcs8()` trong `src/lib/github.ts` (dùng `node:crypto`), có 2 test.
+Kiểm lại với GitHub thật: mint token **200**, `git ls-remote` repo đúng OK, repo khác bị chặn.
