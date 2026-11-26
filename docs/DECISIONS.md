@@ -441,7 +441,9 @@ nên không phải thêm hạ tầng.
 - Test backend: 77/77 (lọc repo, client lỗi, webhook đúng/sai chữ ký, parse machine id).
 
 **Còn lại (bắt buộc để chạy thật):**
-1. GitHub App → **Permissions & events** → bật event **`push`** (có thể phải chấp nhận lại installation).
+1. GitHub App → **Permissions & events** → bật event **`push`**. Việc này **không làm được bằng API**:
+   `PATCH /app` trả 404 (đã kiểm 2026-11-26). Chỉ sửa được webhook URL bằng
+   `PATCH /app/hook/config` — script `scripts/configure-github-app.mjs` làm phần đó.
 2. Deploy backend có **HTTPS công khai** để GitHub gọi webhook.
 3. ✅ Client gắn 2 trailer vào mọi commit: `Coopnote-Account: <public_id>` (ai push) và
    `Coopnote-Machine: <machine_id>` (máy nào). Server tra tên hiển thị từ `public_id`;
