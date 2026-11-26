@@ -609,6 +609,30 @@ export function App() {
     }
   }, [deleteTarget, activePath, refreshTree]);
 
+  /** Sửa / xoá prop frontmatter: flush body trước rồi đọc lại file. */
+  const applyProp = useCallback(
+    async (key: string, value: string | null) => {
+      const path = docRef.current?.path;
+      if (!path) return;
+      try {
+        await flush();
+        if (value === null) await ipc.noteRemoveProp(path, key);
+        else await ipc.noteSetProp(path, key, value);
+        const fresh = await ipc.noteRead(path);
+        setDoc(fresh);
+        baseHash.current = fresh?.hash ?? null;
+        dirty.current = false;
+        pending.current = null;
+        setSaveState("idle");
+        setDataVersion((v) => v + 1);
+        await refreshTree();
+      } catch (err) {
+        setSaveError(errInfo(err).message);
+      }
+    },
+    [flush, refreshTree],
+  );
+
   /** Danh sách phẳng mọi note trong vault — dùng cho hộp chọn liên kết. */
   const noteOptions = useMemo(() => {
     const out: Array<{ path: string; title: string }> = [];
@@ -1149,6 +1173,8 @@ export function App() {
                   openNote(path);
                   setView("doc");
                 }}
+                onSetProp={(key, value) => void applyProp(key, value)}
+                onRemoveProp={(key) => void applyProp(key, null)}
                 onCreateNote={() => void createNote()}
               />
             </div>
@@ -1197,6 +1223,8 @@ export function App() {
                   openNote(path);
                   setView("doc");
                 }}
+                onSetProp={(key, value) => void applyProp(key, value)}
+                onRemoveProp={(key) => void applyProp(key, null)}
                 onCreateNote={() => void createNote()}
               />
             </div>

@@ -313,6 +313,16 @@ export function mockSetProp(path: string, key: string, value: string): Promise<S
   return Promise.resolve({ mtime: Date.now(), hash: "mock" });
 }
 
+export function mockRemoveProp(path: string, key: string): Promise<SaveResult> {
+  const doc = Object.values(rawDocs).find((d) => d.path === path);
+  if (doc) {
+    const next = { ...doc.props };
+    delete next[key];
+    doc.props = next;
+  }
+  return Promise.resolve({ mtime: Date.now(), hash: "mock" });
+}
+
 export const mockIndexStatus: IndexStatus = {
   notes: 7,
   dbPath: "%APPDATA%/coopnote/vaults/mock/index.sqlite",

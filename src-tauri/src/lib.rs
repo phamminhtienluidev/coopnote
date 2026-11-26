@@ -42,6 +42,7 @@ pub fn run() {
             commands::note_delete,
             commands::note_save,
             commands::note_set_prop,
+            commands::note_remove_prop,
             commands::asset_save,
             commands::table_page,
             commands::search,

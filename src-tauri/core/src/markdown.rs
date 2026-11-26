@@ -201,6 +201,17 @@ mod tests {
     }
 
     #[test]
+    fn canonical_keeps_task_list_markers() {
+        let out = canonical_body("- [ ] viec A\n- [x] viec B\n");
+        assert!(out.contains("viec A") && out.contains("viec B"), "{out}");
+        assert!(out.contains("[ ]"), "checkbox chua tick bi mat: {out}");
+        assert!(
+            out.to_lowercase().contains("[x]"),
+            "checkbox da tick bi mat: {out}"
+        );
+    }
+
+    #[test]
     fn canonical_is_idempotent_for_fixtures() {
         let mut checked = 0;
         for path in fixture_paths() {

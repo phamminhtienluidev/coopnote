@@ -352,6 +352,29 @@ pub fn note_set_prop(
     Ok(result)
 }
 
+/// Xoá một prop khỏi frontmatter (nút × trong khối Properties).
+#[tauri::command]
+pub fn note_remove_prop(
+    state: State<'_, AppState>,
+    path: String,
+    key: String,
+) -> Result<SaveResult> {
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+    let result = vault.remove_prop(&path, &key)?;
+
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            let _ = index.sync_one(vault, &path);
+        }
+    }
+
+    Ok(result)
+}
+
 /// Dữ liệu Table/Kanban: phân trang + lọc theo status.
 #[tauri::command]
 pub fn table_page(

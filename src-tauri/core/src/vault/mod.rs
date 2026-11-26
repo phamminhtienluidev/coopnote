@@ -440,6 +440,94 @@ impl Vault {
         })
     }
 
+    /// Xoá một prop khỏi frontmatter (chỉ đúng dòng đó). Nếu không còn prop nào,
+    /// xoá luôn khối `---` để file không còn frontmatter rỗng.
+    pub fn remove_prop(&self, rel: &str, key: &str) -> Result<SaveResult> {
+        if key.is_empty() || key.contains(':') || key.contains('\n') {
+            return Err(AppError::InvalidPath(format!("key không hợp lệ: {key:?}")));
+        }
+
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        let raw = std::fs::read_to_string(&abs)?;
+        let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+
+        let lines: Vec<String> = raw.split_inclusive('\n').map(str::to_string).collect();
+        let fm_open = lines
+            .first()
+            .map(|l| l.trim_end_matches(['\r', '\n']) == "---")
+            .unwrap_or(false);
+        if !fm_open {
+            return Ok(SaveResult {
+                mtime: modified_ms(&abs),
+                hash: fs::content_hash(raw.as_bytes()),
+            });
+        }
+
+        let close_idx = lines
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, l)| l.trim_end_matches(['\r', '\n']) == "---")
+            .map(|(i, _)| i);
+        let Some(close_idx) = close_idx else {
+            return Ok(SaveResult {
+                mtime: modified_ms(&abs),
+                hash: fs::content_hash(raw.as_bytes()),
+            });
+        };
+
+        let needle = format!("{key}:");
+        let mut kept: Vec<String> = Vec::with_capacity(lines.len());
+        for (i, line) in lines.iter().enumerate() {
+            let inside = i > 0 && i < close_idx;
+            if inside && line.trim_start().starts_with(&needle) {
+                continue;
+            }
+            kept.push(line.clone());
+        }
+
+        if kept.len() == lines.len() {
+            // Không có prop này → không ghi, trả nguyên trạng.
+            return Ok(SaveResult {
+                mtime: modified_ms(&abs),
+                hash: fs::content_hash(raw.as_bytes()),
+            });
+        }
+
+        // Sau khi xoá, khối frontmatter còn trống? (chỉ còn dòng mở và dòng đóng)
+        let new_close = kept
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, l)| l.trim_end_matches(['\r', '\n']) == "---")
+            .map(|(i, _)| i);
+
+        let text = match new_close {
+            Some(1) => {
+                // Bỏ luôn khối `--- … ---` và các dòng trống ngay sau nó.
+                let mut body = String::new();
+                let mut started = false;
+                for line in kept.iter().skip(2) {
+                    if !started {
+                        if line.trim().is_empty() {
+                            continue;
+                        }
+                        started = true;
+                    }
+                    body.push_str(line);
+                }
+                body
+            }
+            _ => kept.concat(),
+        };
+
+        fs::atomic_write(&abs, text.as_bytes())?;
+        Ok(SaveResult {
+            mtime: modified_ms(&abs),
+            hash: fs::content_hash(text.as_bytes()),
+        })
+    }
+
     /// Ghi toàn bộ nội dung markdown (đã chuẩn hoá) — atomic, không bao giờ truncate trước.
     pub fn save(&self, rel: &str, markdown: &str) -> Result<SaveResult> {
         let abs = fs::resolve_in_root(&self.root, rel)?;
@@ -765,6 +853,42 @@ mod tests {
         assert!(vault.set_prop("n.md", "status", "a\nb").is_err());
         assert!(vault.set_prop("n.md", "bad:key", "x").is_err());
         assert!(vault.set_prop("n.md", "", "x").is_err());
+    }
+
+    #[test]
+    fn remove_prop_deletes_only_that_line() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+        std::fs::write(
+            dir.path().join("n.md"),
+            "---\nstatus: todo\npriority: high\ntags: [a, b]\n---\n\n# N\n",
+        )
+        .expect("write");
+
+        vault.remove_prop("n.md", "priority").expect("remove");
+        let raw = std::fs::read_to_string(dir.path().join("n.md")).expect("read");
+        assert_eq!(raw, "---\nstatus: todo\ntags: [a, b]\n---\n\n# N\n");
+
+        // Xoá key không tồn tại → không đổi byte nào.
+        vault
+            .remove_prop("n.md", "khong-co")
+            .expect("remove missing");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("n.md")).expect("read"),
+            "---\nstatus: todo\ntags: [a, b]\n---\n\n# N\n"
+        );
+    }
+
+    #[test]
+    fn remove_last_prop_drops_empty_frontmatter_block() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+        std::fs::write(dir.path().join("n.md"), "---\nstatus: todo\n---\n\n# N\n").expect("write");
+
+        vault.remove_prop("n.md", "status").expect("remove");
+        let raw = std::fs::read_to_string(dir.path().join("n.md")).expect("read");
+        assert_eq!(raw, "# N\n", "khối frontmatter rỗng phải bị bỏ");
+        assert!(!raw.contains("---"));
     }
 
     #[test]

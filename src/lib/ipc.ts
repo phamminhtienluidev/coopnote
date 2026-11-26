@@ -54,6 +54,7 @@ import {
   mockSave,
   mockSearch,
   mockSetProp,
+  mockRemoveProp,
   mockSyncStatus,
   mockSyncConflicts,
   mockTablePage,
@@ -125,6 +126,13 @@ export const ipc = {
     return isTauri()
       ? invoke("note_set_prop", { path, key, value })
       : mockSetProp(path, key, value);
+  },
+
+  /** Xoá một prop frontmatter (nút × trong khối Properties). */
+  noteRemoveProp(path: string, key: string): Promise<SaveResult> {
+    return isTauri()
+      ? invoke("note_remove_prop", { path, key })
+      : mockRemoveProp(path, key);
   },
 
   tablePage(opts: {

@@ -23,6 +23,66 @@ function isVaultRelative(src: string): boolean {
   );
 }
 
+/** `<li>` có checkbox (GFM task list) → chuyển sang markup TipTap TaskItem. */
+function convertTaskItem(li: HTMLElement): HTMLElement {
+  const box = li.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!box) return li;
+  const checked = box.hasAttribute("checked");
+  box.remove();
+  li.setAttribute("data-type", "taskItem");
+  li.setAttribute("data-checked", checked ? "true" : "false");
+  li.removeAttribute("class");
+  return li;
+}
+
+/**
+ * marked xuất `- [ ] việc` thành `<ul><li><input type="checkbox">…`, còn TipTap
+ * cần `ul[data-type=taskList] > li[data-type=taskItem][data-checked]`. Nếu danh
+ * sách trộn task và thường, tách thành nhiều `<ul>` để không mất dấu tick.
+ */
+function normalizeTaskLists(root: ParentNode) {
+  const lists = Array.from(root.querySelectorAll("ul"));
+  for (const ul of lists) {
+    if (ul.getAttribute("data-type") === "taskList") continue;
+
+    const items = Array.from(ul.children).filter(
+      (el): el is HTMLElement => el.tagName === "LI",
+    );
+    if (items.length === 0) continue;
+
+    const isTask = (li: HTMLElement) => li.querySelector('input[type="checkbox"]') !== null;
+    if (!items.some(isTask)) continue;
+
+    if (items.every(isTask)) {
+      ul.setAttribute("data-type", "taskList");
+      for (const li of items) convertTaskItem(li);
+      continue;
+    }
+
+    // Trộn task + thường: chia thành các nhóm liên tiếp cùng loại.
+    const parent = ul.parentNode;
+    if (!parent) continue;
+
+    const groups: Array<{ task: boolean; items: HTMLElement[] }> = [];
+    for (const li of items) {
+      const task = isTask(li);
+      const last = groups[groups.length - 1];
+      if (last && last.task === task) last.items.push(li);
+      else groups.push({ task, items: [li] });
+    }
+
+    for (const group of groups) {
+      const list = document.createElement("ul");
+      if (group.task) list.setAttribute("data-type", "taskList");
+      for (const li of group.items) {
+        list.appendChild(group.task ? convertTaskItem(li) : li);
+      }
+      parent.insertBefore(list, ul);
+    }
+    parent.removeChild(ul);
+  }
+}
+
 /**
  * Markdown → HTML cho editor.
  *
@@ -31,15 +91,18 @@ function isVaultRelative(src: string): boolean {
  */
 export function mdToHtml(md: string, resolveAsset?: (rel: string) => string): string {
   const html = marked.parse(md, { async: false }) as string;
-  if (!resolveAsset) return html;
-
   const template = document.createElement("template");
   template.innerHTML = html;
-  for (const img of template.content.querySelectorAll("img[src]")) {
-    const src = img.getAttribute("src") ?? "";
-    if (!isVaultRelative(src)) continue;
-    img.setAttribute("data-rel", src);
-    img.setAttribute("src", resolveAsset(src));
+
+  normalizeTaskLists(template.content);
+
+  if (resolveAsset) {
+    for (const img of template.content.querySelectorAll("img[src]")) {
+      const src = img.getAttribute("src") ?? "";
+      if (!isVaultRelative(src)) continue;
+      img.setAttribute("data-rel", src);
+      img.setAttribute("src", resolveAsset(src));
+    }
   }
   return template.innerHTML;
 }
@@ -68,6 +131,28 @@ turndown.addRule("coopnoteImages", {
     const rel = el.getAttribute("data-rel") ?? el.getAttribute("src") ?? "";
     const alt = (el.getAttribute("alt") ?? "").replace(/[[\]]/g, "");
     return rel ? `![${alt}](${rel})` : "";
+  },
+});
+
+// Checklist: TipTap TaskItem → `- [ ]` / `- [x]` (giữ dấu tick qua round-trip).
+turndown.addRule("coopnoteTaskList", {
+  filter: (node) =>
+    node.nodeName === "UL" && (node as HTMLElement).getAttribute("data-type") === "taskList",
+  replacement: (_content, node) => {
+    const items = Array.from((node as HTMLElement).children).filter(
+      (el) => el.tagName === "LI",
+    );
+    const lines = items.map((li) => {
+      const checked = li.getAttribute("data-checked") === "true";
+      const clone = li.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll("label, input").forEach((el) => el.remove());
+      const inner = turndown.turndown(clone.innerHTML).trim();
+      const [first = "", ...rest] = inner.split("\n");
+      const head = `- ${checked ? "[x]" : "[ ]"} ${first}`.trimEnd();
+      if (rest.length === 0) return head;
+      return [head, ...rest.map((line) => (line.trim() ? `  ${line}` : ""))].join("\n");
+    });
+    return `\n${lines.join("\n")}\n`;
   },
 });
 

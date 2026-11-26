@@ -1185,3 +1185,188 @@
 .breadcrumb-sep {
   opacity: 0.45;
 }
+/* ---------------------------------------------------------------------------
+   Khối Properties (kiểu Obsidian): sửa tại chỗ, thêm/xoá, tags dạng chip
+   --------------------------------------------------------------------------- */
+.props-editor {
+  max-width: 760px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--card);
+}
+
+.props-title {
+  margin-bottom: 6px;
+  font-family: var(--mono-font);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+}
+
+.prop-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 1px 0;
+}
+
+.prop-key {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  color: var(--muted-fg);
+}
+
+.prop-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.prop-value-btn {
+  max-width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.prop-value-btn:hover {
+  background: color-mix(in oklab, var(--muted-fg) 8%, transparent);
+}
+
+.prop-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-fg);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.prop-row:hover .prop-remove,
+.prop-remove:focus-visible {
+  opacity: 1;
+}
+.prop-remove:hover {
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+
+.prop-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 4px 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  font-size: 11.5px;
+}
+.prop-tag button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+}
+.prop-tag button:hover {
+  opacity: 1;
+}
+
+.prop-tag-input {
+  width: 82px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 11.5px;
+}
+
+.prop-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted-fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.prop-add:hover {
+  color: var(--fg);
+  background: color-mix(in oklab, var(--muted-fg) 8%, transparent);
+}
+
+.prop-key-input {
+  width: 132px;
+}
+
+/* ---------------------------------------------------------------------------
+   Checklist trong editor (TaskList / TaskItem)
+   --------------------------------------------------------------------------- */
+.coopnote-editor ul[data-type="taskList"] {
+  list-style: none;
+  margin: 0.4em 0;
+  padding-left: 2px;
+}
+
+.coopnote-editor ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.coopnote-editor ul[data-type="taskList"] > li > label {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.coopnote-editor ul[data-type="taskList"] > li > label input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.coopnote-editor ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.coopnote-editor ul[data-type="taskList"] > li > div > p {
+  margin: 0;
+}
+
+.coopnote-editor ul[data-type="taskList"] > li[data-checked="true"] > div {
+  color: var(--muted-fg);
+  text-decoration: line-through;
+}

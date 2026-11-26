@@ -3,6 +3,7 @@ import { EditorContent, useEditor, type Editor as TipTapEditor } from "@tiptap/r
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
 import BaseImage from "@tiptap/extension-image";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { ipc, isTauri } from "@/lib/ipc";
@@ -74,6 +75,9 @@ export function Editor({ noteId, reloadKey, body, onChange, resolveAsset }: Prop
       }),
       Link.configure({ openOnClick: false, autolink: true }),
       Placeholder.configure({ placeholder: "Bắt đầu viết… gõ / để xem lệnh (sắp có)" }),
+      // Checklist: "- [ ] việc" (GFM) ⇄ task item có tick bấm được.
+      TaskList,
+      TaskItem.configure({ nested: true }),
       Image.configure({ inline: false, allowBase64: false }),
     ],
     content: mdToHtml(body, resolveAsset),

@@ -1,47 +1,11 @@
 import { useEffect, useState } from "react";
-import { Calendar, Code2, Eye, Loader2, User } from "lucide-react";
-import type { Backlink, EditorChange, NoteDoc, PropValue } from "@/lib/types";
+import { Code2, Eye, Loader2 } from "lucide-react";
+import type { Backlink, EditorChange, NoteDoc } from "@/lib/types";
 import { ipc } from "@/lib/ipc";
 import { Editor } from "./Editor";
+import { PropsEditor } from "./PropsEditor";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
-
-function formatValue(value: PropValue): string {
-  return Array.isArray(value) ? value.join(", ") : value;
-}
-
-function PropChip({ name, value }: { name: string; value: PropValue }) {
-  if (name === "status") {
-    return (
-      <span className="chip">
-        <span className="chip-dot" data-status={formatValue(value)} aria-hidden="true" />
-        <b>{formatValue(value)}</b>
-      </span>
-    );
-  }
-  if (name === "due") {
-    return (
-      <span className="chip">
-        <Calendar size={11} aria-hidden="true" />
-        {formatValue(value)}
-      </span>
-    );
-  }
-  if (name === "assignee") {
-    return (
-      <span className="chip">
-        <User size={11} aria-hidden="true" />
-        {formatValue(value)}
-      </span>
-    );
-  }
-  return (
-    <span className="chip">
-      <span style={{ opacity: 0.7 }}>{name}</span>
-      <b>{formatValue(value)}</b>
-    </span>
-  );
-}
 
 function SaveBadge({ state }: { state: SaveState }) {
   const text =
@@ -89,6 +53,10 @@ interface Props {
   onOpenNote?: (path: string) => void;
   /** `.assets/…` → URL hiển thị được trong webview. */
   resolveAsset?: (rel: string) => string;
+  /** Sửa / thêm một prop frontmatter (byte-safe, chỉ đổi đúng dòng). */
+  onSetProp?: (key: string, value: string) => void;
+  /** Xoá một prop frontmatter. */
+  onRemoveProp?: (key: string) => void;
   /** Tạo ghi chú mới khi vault chưa có ghi chú nào. */
   onCreateNote?: () => void;
 }
@@ -105,6 +73,8 @@ export function DocView({
   onChange,
   onOpenNote,
   resolveAsset,
+  onSetProp,
+  onRemoveProp,
   onCreateNote,
 }: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
@@ -222,11 +192,14 @@ export function DocView({
           </div>
         </div>
 
-        {entries.length > 0 ? (
-          <div className="props mt-4">
-            {entries.map(([name, value]) => (
-              <PropChip key={name} name={name} value={value} />
-            ))}
+        {onSetProp || entries.length > 0 ? (
+          <div className="mt-4">
+            <PropsEditor
+              props={doc.props}
+              readOnly={!onSetProp || !onRemoveProp}
+              onSet={(key, value) => onSetProp?.(key, value)}
+              onRemove={(key) => onRemoveProp?.(key)}
+            />
           </div>
         ) : null}
 
