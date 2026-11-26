@@ -173,6 +173,8 @@ curl "https://<url>/verify?h=<encoded>"      # 1 lần verify = đường đăng
 
 Cách đọc kết quả:
 
+- **Gọi mỗi route 2 lần**; lấy **lần thứ hai**. Lần đầu trong một isolate mới còn gồm
+  chi phí biên dịch WASM nên cao hơn mức ổn định (đại diện cho request đầu sau khi Worker "nguội").
 - JSON có `ms` → so trực tiếp với **10**.
 - HTTP 5xx `Worker exceeded resource limits` = **Error 1102 (`exceededCpu`)** → vượt ngân sách.
 - Nếu bị 1102, dò ngược bằng `?mem=8192&iter=2`, `?mem=4096&iter=2`… đến khi có JSON.
