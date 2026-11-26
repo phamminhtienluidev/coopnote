@@ -205,6 +205,7 @@ export function DocView({
               readOnly={!onSetProp || !onRemoveProp}
               onSet={(key, value) => onSetProp?.(key, value)}
               onRemove={(key) => onRemoveProp?.(key)}
+              onOpenLink={onOpenWiki}
             />
           </div>
         ) : null}

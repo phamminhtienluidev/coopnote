@@ -1391,3 +1391,17 @@
   color: var(--muted-fg);
   text-decoration-style: dashed;
 }
+/* Chip liên kết trong prop `links`: bấm để mở note đích */
+.prop-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.prop-link:hover {
+  color: var(--accent);
+}

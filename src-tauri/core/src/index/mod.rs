@@ -99,6 +99,21 @@ pub struct OutLink {
     pub title: Option<String>,
 }
 
+/// Các note được khai báo trong prop `links` (danh sách phân cách bằng dấu phẩy).
+///
+/// Đây là "liên kết quan hệ" kiểu Notion: không chèn chữ vào bài, chỉ nối hai note.
+fn extract_prop_links(value: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in value.split(',') {
+        let target = part.trim();
+        if target.is_empty() || out.iter().any(|x| x == target) {
+            continue;
+        }
+        out.push(target.to_string());
+    }
+    out
+}
+
 /// Tách `[[Tên note]]` khỏi body. Không dùng regex để core giữ ít dependency.
 fn extract_wiki_links(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -583,9 +598,39 @@ impl Index {
                 .map_err(db_err)?
         };
 
+        // Prop `links` → cạnh nối (liên kết quan hệ, không nằm trong body).
+        let mut prop_links: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT note_id, value FROM props WHERE key IN ('links', 'link')")
+                .map_err(db_err)?;
+            let mapped = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(db_err)?;
+            for item in mapped {
+                let (note_id, value) = item.map_err(db_err)?;
+                prop_links
+                    .entry(note_id)
+                    .or_default()
+                    .extend(extract_prop_links(&value));
+            }
+        }
+
         let tx = self.conn.transaction().map_err(db_err)?;
         for (id, body) in &rows {
-            for target in extract_wiki_links(body) {
+            let mut targets = extract_wiki_links(body);
+            if let Some(extra) = prop_links.get(id) {
+                for target in extra {
+                    if !targets.contains(target) {
+                        targets.push(target.clone());
+                    }
+                }
+            }
+            for target in targets {
                 tx.execute(
                     "INSERT OR IGNORE INTO links(src_id, dst_raw, dst_id) VALUES (?1, ?2, NULL)",
                     params![id, target],
@@ -623,7 +668,28 @@ impl Index {
                     params![id, title, body],
                 )
                 .map_err(db_err)?;
-            for target in extract_wiki_links(&body) {
+
+            let mut targets = extract_wiki_links(&body);
+            {
+                let mut stmt = self
+                    .conn
+                    .prepare(
+                        "SELECT value FROM props WHERE note_id = ?1 AND key IN ('links', 'link')",
+                    )
+                    .map_err(db_err)?;
+                let rows = stmt
+                    .query_map(params![id.clone()], |row| row.get::<_, String>(0))
+                    .map_err(db_err)?;
+                for value in rows {
+                    for target in extract_prop_links(&value.map_err(db_err)?) {
+                        if !targets.contains(&target) {
+                            targets.push(target);
+                        }
+                    }
+                }
+            }
+
+            for target in targets {
                 self.conn
                     .execute(
                         "INSERT OR IGNORE INTO links(src_id, dst_raw, dst_id) VALUES (?1, ?2, NULL)",
@@ -989,6 +1055,30 @@ mod tests {
         let broken = links.iter().find(|l| l.raw == "Chưa có").expect("gãy");
         assert!(broken.path.is_none());
         assert!(broken.title.is_none());
+    }
+
+    #[test]
+    fn prop_links_become_edges_without_body_text() {
+        let (_dir, vault) = vault_with(&[
+            (
+                "a.md",
+                "---\ntitle: Ghi chú A\nlinks: Ghi chú B\n---\n\nBody không có link.\n",
+            ),
+            ("b.md", "---\ntitle: Ghi chú B\n---\n\nĐích.\n"),
+        ]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let b = index.note_meta("b.md").expect("q").expect("có B");
+        let back = index.backlinks(&b.id).expect("backlinks");
+        assert_eq!(back.len(), 1, "prop links phải tạo cạnh");
+        assert_eq!(back[0].title, "Ghi chú A");
+
+        let a = index.note_meta("a.md").expect("q").expect("có A");
+        let out = index.outgoing(&a.id).expect("outgoing");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].path.as_deref(), Some("b.md"));
+        assert_eq!(out[0].title.as_deref(), Some("Ghi chú B"));
     }
 
     #[test]

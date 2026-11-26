@@ -667,8 +667,8 @@ export function App() {
   }, [noteOptions, linkTarget, linkQuery]);
 
   /**
-   * Chèn `[[Tiêu đề]]` vào **cuối** note đích (không đụng phần đang gõ: flush trước),
-   * đồng bộ index rồi mở note đó để thấy kết quả.
+   * Nối hai note bằng prop `links` (liên kết quan hệ, KHÔNG chèn chữ vào bài).
+   * Index đọc prop này để vẽ cạnh trong sơ đồ Liên kết.
    */
   const insertLink = useCallback(
     async (target: { path: string; name: string }, to: { path: string; title: string }) => {
@@ -677,16 +677,15 @@ export function App() {
         const fresh = await ipc.noteRead(target.path);
         if (!fresh) throw new Error("không đọc được ghi chú đích");
 
-        const ref = `[[${to.title}]]`;
-        const already = fresh.body.includes(ref);
-        if (!already) {
-          const head = fresh.body.replace(/\s+$/, "");
-          const body = head.length > 0 ? `${head}\n\n${ref}\n` : `${ref}\n`;
-          await ipc.noteSave(target.path, {
-            frontmatter: fresh.frontmatter ?? null,
-            body,
-            baseHash: fresh.hash,
-          });
+        const raw = fresh.props?.links;
+        const current = Array.isArray(raw)
+          ? raw
+          : typeof raw === "string" && raw.trim()
+            ? raw.split(",").map((part) => part.trim()).filter(Boolean)
+            : [];
+        const existed = current.some((item) => item.toLowerCase() === to.title.toLowerCase());
+        if (!existed) {
+          await ipc.noteSetProp(target.path, "links", [...current, to.title].join(", "));
         }
 
         setLinkTarget(null);
@@ -1379,7 +1378,7 @@ export function App() {
               Chèn liên kết vào "{linkTarget.name}"
             </h2>
             <p style={{ fontSize: 11, color: "var(--muted-fg)", marginBottom: 8 }}>
-              Sẽ thêm <code>[[Tên note]]</code> vào cuối ghi chú, rồi mở ghi chú đó.
+              Chỉ nối hai ghi chú với nhau (thuộc tính <code>links</code>), không thêm chữ vào bài.
             </p>
             <input
               autoFocus

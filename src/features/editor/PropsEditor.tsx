@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Link2, Plus, X } from "lucide-react";
 import type { PropValue } from "@/lib/types";
 
 interface Props {
   props: Record<string, PropValue>;
   onSet: (key: string, value: string) => void;
   onRemove: (key: string) => void;
+  /** Bấm chip trong prop `links` → mở note đích. */
+  onOpenLink?: (target: string) => void;
   /** File không sửa được (ngoài dialect) → chỉ hiển thị. */
   readOnly?: boolean;
 }
@@ -31,7 +33,13 @@ const inputStyle: React.CSSProperties = {
  * Khối Properties kiểu Obsidian: sửa giá trị tại chỗ, thêm/xoá thuộc tính,
  * tags hiển thị thành chip bấm × để bỏ từng tag.
  */
-export function PropsEditor({ props, onSet, onRemove, readOnly = false }: Props) {
+export function PropsEditor({
+  props,
+  onSet,
+  onRemove,
+  onOpenLink,
+  readOnly = false,
+}: Props) {
   const [editing, setEditing] = useState<{ key: string; draft: string } | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [newValue, setNewValue] = useState("");
@@ -71,20 +79,35 @@ export function PropsEditor({ props, onSet, onRemove, readOnly = false }: Props)
       <div className="props-title">Thuộc tính</div>
 
       {entries.map(([key, value]) => {
-        const isTags = key === "tags";
-        const tags = isTags ? splitTags(value) : [];
+        const isLinks = key === "links";
+        const isList = key === "tags" || isLinks;
+        const tags = isList ? splitTags(value) : [];
         return (
           <div className="prop-row" key={key}>
             <div className="prop-key" title={key}>
+              {isLinks ? (
+                <Link2 size={11} aria-hidden="true" style={{ marginRight: 4, verticalAlign: "-1px" }} />
+              ) : null}
               {key}
             </div>
 
             <div className="prop-value">
-              {isTags ? (
+              {isList ? (
                 <>
                   {tags.map((tag) => (
                     <span className="prop-tag" key={tag}>
-                      {tag}
+                      {isLinks ? (
+                        <button
+                          type="button"
+                          className="prop-link"
+                          title={`Mở ${tag}`}
+                          onClick={() => onOpenLink?.(tag)}
+                        >
+                          {tag}
+                        </button>
+                      ) : (
+                        tag
+                      )}
                       {readOnly ? null : (
                         <button
                           type="button"
@@ -106,7 +129,7 @@ export function PropsEditor({ props, onSet, onRemove, readOnly = false }: Props)
                     <input
                       className="prop-tag-input"
                       value={tagDraft[key] ?? ""}
-                      placeholder="+ tag"
+                      placeholder={isLinks ? "+ liên kết" : "+ tag"}
                       aria-label={`Thêm tag cho ${key}`}
                       onChange={(e) =>
                         setTagDraft((prev) => ({ ...prev, [key]: e.target.value }))
