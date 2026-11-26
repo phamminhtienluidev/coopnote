@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { Crown, Loader2, Mail, Trash2, UserMinus, Users, X } from "lucide-react";
+import { Crown, Loader2, Trash2, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { ipc } from "@/lib/ipc";
 import { errInfo } from "@/lib/errors";
 import type {
   AuthState,
   RepoSetup,
   SyncStatus,
-  InvitePreview,
+  MyInvite,
   PendingInvite,
   TeamDetail,
   TeamRole,
   TeamSummary,
+  UserLookup,
 } from "@/lib/types";
 
 interface Props {
@@ -31,13 +32,21 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [newName, setNewName] = useState("");
-  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteIdInput, setInviteIdInput] = useState("");
   const [inviteRole, setInviteRole] = useState<TeamRole>("editor");
-  const [inviteToken, setInviteToken] = useState("");
-  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [lookup, setLookup] = useState<UserLookup | null>(null);
+  const [myInvites, setMyInvites] = useState<MyInvite[]>([]);
 
   const loadTeams = useCallback(async () => {
     setTeams(await ipc.teamList());
+  }, []);
+
+  const loadMyInvites = useCallback(async () => {
+    try {
+      setMyInvites(await ipc.myInvites());
+    } catch {
+      setMyInvites([]);
+    }
   }, []);
 
   const loadDetail = useCallback(async (teamId: string) => {
@@ -63,17 +72,18 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
     void (async () => {
       try {
         await loadTeams();
+        await loadMyInvites();
       } catch (err) {
         setError(errInfo(err).message);
       }
     })();
-  }, [open, loadTeams]);
+  }, [open, loadTeams, loadMyInvites]);
 
   useEffect(() => {
     if (open) return;
     setSelected(null);
-    setPreview(null);
-    setInviteToken("");
+    setLookup(null);
+    setInviteIdInput("");
   }, [open]);
 
   if (!open) return null;
@@ -149,6 +159,81 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
 
         <div className="history-body">
           <div className="history-list">
+            <div className="border-b px-2 pb-2">
+              <p className="text-[11px]" style={{ color: "var(--muted-fg)" }}>
+                ID tài khoản của bạn
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                <code className="text-[12px]">{auth?.user?.publicId ?? "—"}</code>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ height: 22, fontSize: 11 }}
+                  disabled={!auth?.user?.publicId}
+                  onClick={() => void copy(auth?.user?.publicId ?? "", "ID tài khoản")}
+                >
+                  Sao chép
+                </button>
+              </div>
+
+              {myInvites.length > 0 ? (
+                <div className="mt-2">
+                  <p className="text-[11px]" style={{ color: "#d97706" }}>
+                    Lời mời của bạn ({myInvites.length})
+                  </p>
+                  <ul className="space-y-1">
+                    {myInvites.map((invite) => (
+                      <li key={invite.id} className="rounded border p-1.5 text-[11.5px]">
+                        <div className="truncate">
+                          <b>{invite.teamName}</b> · {invite.role}
+                        </div>
+                        <div className="truncate" style={{ color: "var(--muted-fg)" }}>
+                          {invite.invitedBy.displayName ?? invite.invitedBy.publicId ?? ""}
+                        </div>
+                        <div className="mt-1 flex gap-1">
+                          <button
+                            type="button"
+                            className="btn"
+                            data-variant="primary"
+                            style={{ height: 22, fontSize: 11 }}
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                const result = await ipc.inviteAccept(invite.id);
+                                await loadMyInvites();
+                                await loadTeams();
+                                await loadDetail(result.teamId);
+                                setNotice(
+                                  `Đã vào team "${invite.teamName}" với vai trò ${result.role}.`,
+                                );
+                              })
+                            }
+                          >
+                            Tham gia
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ height: 22, fontSize: 11 }}
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                await ipc.inviteDecline(invite.id);
+                                await loadMyInvites();
+                                setNotice("Đã từ chối lời mời.");
+                              })
+                            }
+                          >
+                            Từ chối
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+
             {teams.length === 0 ? (
               <p className="p-3 text-[12px]" style={{ color: "var(--muted-fg)" }}>
                 Chưa có team nào.
@@ -163,8 +248,8 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
                   onClick={() =>
                     void run(async () => {
                       await loadDetail(team.id);
-                      setPreview(null);
-                      setInviteToken("");
+                      setLookup(null);
+                      setInviteIdInput("");
                     })
                   }
                 >
@@ -448,7 +533,10 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
                       {pendingInvites.map((pending) => (
                         <li key={pending.id} className="flex items-center gap-2">
                           <span className="truncate" style={{ flex: 1 }}>
-                            {pending.email}
+                            {pending.displayName ?? "(chưa đặt tên)"}
+                            <span className="font-mono text-[10px]" style={{ color: "var(--muted-fg)" }}>
+                              {" "}· {pending.publicId ?? "?"}
+                            </span>
                           </span>
                           <span
                             className="font-mono text-[10px]"
@@ -476,52 +564,83 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
                   </div>
                 ) : null}
 
-                <div className="mt-2 flex items-center gap-2 border-t pt-2">
-                  <input
-                    style={{
-                      flex: 1,
-                      height: 28,
-                      padding: "0 8px",
-                      border: "1px solid var(--border)",
-                      borderRadius: "var(--r-sm)",
-                      background: "var(--bg)",
-                      color: "var(--fg)",
-                      fontSize: 12,
-                    }}
-                    type="email"
-                    placeholder="email người cần mời"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                  />
-                  <select
-                    value={inviteRole}
-                    aria-label="Vai trò khi mời"
-                    onChange={(e) => setInviteRole(e.target.value as TeamRole)}
-                    style={{ height: 28, fontSize: 12 }}
-                  >
-                    <option value="editor">editor</option>
-                    <option value="viewer">viewer</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="btn"
-                    data-variant="primary"
-                    style={{ height: 28, fontSize: 12 }}
-                    disabled={busy || !inviteEmail.includes("@")}
-                    onClick={() =>
-                      void run(async () => {
-                        await ipc.teamInvite(selected.id, inviteEmail.trim(), inviteRole);
-                        setInviteEmail("");
-                        setPendingInvites(await ipc.teamInvites(selected.id));
-                        setNotice(
-                          "Đã gửi lời mời. Người được mời phải đăng nhập đúng email đó (B3).",
-                        );
-                      })
-                    }
-                  >
-                    <Mail size={12} aria-hidden="true" />
-                    Mời
-                  </button>
+                <div className="mt-2 border-t pt-2">
+                  <p style={{ color: "var(--muted-fg)", marginBottom: 4 }}>
+                    Mời bằng ID tài khoản — họ thấy thông báo trong app, không cần email.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      style={{
+                        flex: 1,
+                        height: 28,
+                        padding: "0 8px",
+                        border: "1px solid var(--border)",
+                        borderRadius: "var(--r-sm)",
+                        background: "var(--bg)",
+                        color: "var(--fg)",
+                        fontSize: 12,
+                      }}
+                      placeholder="ID tài khoản (vd: 7k3m9q2p)"
+                      value={inviteIdInput}
+                      onChange={(e) => {
+                        setInviteIdInput(e.target.value.toLowerCase());
+                        setLookup(null);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ height: 28, fontSize: 12 }}
+                      disabled={busy || inviteIdInput.trim().length < 6}
+                      onClick={() =>
+                        void run(async () => {
+                          setLookup(await ipc.userLookup(inviteIdInput.trim()));
+                        })
+                      }
+                    >
+                      Tra ID
+                    </button>
+                  </div>
+
+                  {lookup ? (
+                    <div className="callout" style={{ marginTop: 8 }}>
+                      <span>
+                        {lookup.displayName ?? "(chưa đặt tên)"} · ID{" "}
+                        <code>{lookup.publicId}</code>
+                      </span>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-2 flex items-center gap-2">
+                    <select
+                      value={inviteRole}
+                      aria-label="Vai trò khi mời"
+                      onChange={(e) => setInviteRole(e.target.value as TeamRole)}
+                      style={{ height: 28, fontSize: 12 }}
+                    >
+                      <option value="editor">editor</option>
+                      <option value="viewer">viewer</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-variant="primary"
+                      style={{ height: 28, fontSize: 12 }}
+                      disabled={busy || !lookup}
+                      onClick={() =>
+                        void run(async () => {
+                          await ipc.teamInvite(selected.id, inviteIdInput.trim(), inviteRole);
+                          setInviteIdInput("");
+                          setLookup(null);
+                          setPendingInvites(await ipc.teamInvites(selected.id));
+                          setNotice("Đã gửi lời mời. Họ sẽ thấy trong tài khoản khi mở app.");
+                        })
+                      }
+                    >
+                      <UserPlus size={12} aria-hidden="true" />
+                      Mời
+                    </button>
+                  </div>
                 </div>
 
                 {selected.role !== "owner" ? (
@@ -547,74 +666,12 @@ export function TeamPanel({ open, auth, onClose, onSyncChanged }: Props) {
             ) : (
               <div className="p-3" style={{ fontSize: 12, color: "var(--muted-fg)" }}>
                 <p>Chọn một team để xem thành viên, hoặc tạo team mới.</p>
-
-                <div className="mt-4 flex flex-col gap-2">
-                  <span>Nhận lời mời bằng mã trong email:</span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      style={{
-                        flex: 1,
-                        height: 28,
-                        padding: "0 8px",
-                        border: "1px solid var(--border)",
-                        borderRadius: "var(--r-sm)",
-                        background: "var(--bg)",
-                        color: "var(--fg)",
-                        fontSize: 12,
-                      }}
-                      placeholder="dán mã lời mời"
-                      value={inviteToken}
-                      onChange={(e) => {
-                        setInviteToken(e.target.value);
-                        setPreview(null);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ height: 28, fontSize: 12 }}
-                      disabled={busy || inviteToken.trim().length < 16}
-                      onClick={() =>
-                        void run(async () => {
-                          setPreview(await ipc.invitePreview(inviteToken.trim()));
-                        })
-                      }
-                    >
-                      Xem trước
-                    </button>
-                  </div>
-
-                  {preview ? (
-                    <div className="callout" data-tone={preview.matches ? "info" : "warn"}>
-                      <span>
-                        Team <b>{preview.teamName}</b> · vai trò {preview.role} · mời{" "}
-                        {preview.email}
-                        {preview.matches ? "" : " — KHÔNG khớp email đang đăng nhập"}
-                      </span>
-                      <div className="mt-2">
-                        <button
-                          type="button"
-                          className="btn"
-                          data-variant="primary"
-                          style={{ height: 26, fontSize: 11.5 }}
-                          disabled={busy || !preview.matches}
-                          onClick={() =>
-                            void run(async () => {
-                              const result = await ipc.inviteAccept(inviteToken.trim());
-                              setPreview(null);
-                              setInviteToken("");
-                              await loadTeams();
-                              await loadDetail(result.teamId);
-                              setNotice(`Đã vào team với vai trò ${result.role}.`);
-                            })
-                          }
-                        >
-                          Tham gia
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
+                <p className="mt-3">
+                  ID của bạn: <code>{auth?.user?.publicId ?? "—"}</code>
+                </p>
+                <p className="mt-1">
+                  Gửi ID này cho người muốn mời bạn. Lời mời hiện ở cột bên trái.
+                </p>
               </div>
             )}
           </div>

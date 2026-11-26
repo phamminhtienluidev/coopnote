@@ -4,8 +4,9 @@ import type {
   AppSettings,
   AuthDevice,
   AuthState,
-  InvitePreview,
+  MyInvite,
   PendingInvite,
+  UserLookup,
   PersonalRepoSetup,
   RepoInfo,
   RepoSetup,
@@ -30,7 +31,7 @@ import {
   mockAcceptInvite,
   mockAssetSave,
   mockAuthState,
-  mockInvitePreview,
+  mockMyInvites,
   mockPersonalRepoSetup,
   mockRepoInfo,
   mockSettings,
@@ -263,8 +264,8 @@ export const ipc = {
     return isTauri() ? invoke("team_get", { teamId }) : Promise.resolve(mockTeamDetail(teamId));
   },
 
-  teamInvite(teamId: string, email: string, role: TeamRole): Promise<void> {
-    return isTauri() ? invoke("team_invite", { teamId, email, role }) : Promise.resolve();
+  teamInvite(teamId: string, publicId: string, role: TeamRole): Promise<void> {
+    return isTauri() ? invoke("team_invite", { teamId, publicId, role }) : Promise.resolve();
   },
 
   teamMemberRemove(teamId: string, userId: string): Promise<void> {
@@ -297,12 +298,26 @@ export const ipc = {
     return isTauri() ? invoke("invite_cancel", { teamId, inviteId }) : Promise.resolve();
   },
 
-  invitePreview(token: string): Promise<InvitePreview> {
-    return isTauri() ? invoke("invite_preview", { token }) : Promise.resolve(mockInvitePreview);
+  /** Lời mời đang chờ của chính mình. */
+  myInvites(): Promise<MyInvite[]> {
+    return isTauri() ? invoke("me_invites") : Promise.resolve(mockMyInvites());
   },
 
-  inviteAccept(token: string): Promise<AcceptInviteResult> {
-    return isTauri() ? invoke("invite_accept", { token }) : Promise.resolve(mockAcceptInvite);
+  inviteAccept(inviteId: string): Promise<AcceptInviteResult> {
+    return isTauri()
+      ? invoke("invite_accept", { inviteId })
+      : Promise.resolve(mockAcceptInvite);
+  },
+
+  inviteDecline(inviteId: string): Promise<void> {
+    return isTauri() ? invoke("invite_decline", { inviteId }) : Promise.resolve();
+  },
+
+  /** Tra ID công khai trước khi mời. */
+  userLookup(publicId: string): Promise<UserLookup> {
+    return isTauri()
+      ? invoke("user_lookup", { publicId })
+      : Promise.resolve({ publicId, displayName: "Người dùng demo" });
   },
 
   indexStatus(): Promise<IndexStatus> {

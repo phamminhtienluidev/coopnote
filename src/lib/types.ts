@@ -61,6 +61,8 @@ export interface AssetSaved {
 
 export interface AuthUser {
   id: string;
+  /** ID công khai để người khác mời vào team. */
+  publicId?: string | null;
   email: string;
   displayName: string | null;
   verified: boolean;
@@ -104,6 +106,7 @@ export interface TeamSummary {
 
 export interface TeamMember {
   userId: string;
+  publicId?: string | null;
   email: string;
   displayName: string | null;
   role: TeamRole;
@@ -142,17 +145,32 @@ export interface RepoSetup {
 
 export interface PendingInvite {
   id: string;
-  email: string;
+  publicId: string | null;
+  displayName: string | null;
   role: TeamRole;
   expiresAt: number;
   createdAt: number;
 }
 
-export interface InvitePreview {
+export interface InviteUser {
+  publicId: string | null;
+  displayName: string | null;
+}
+
+/** Lời mời đang chờ cho chính mình — hiện trong tài khoản, không qua email. */
+export interface MyInvite {
+  id: string;
+  teamId: string;
   teamName: string;
   role: TeamRole;
-  email: string;
-  matches: boolean;
+  expiresAt: number;
+  createdAt: number;
+  invitedBy: InviteUser;
+}
+
+export interface UserLookup {
+  publicId: string | null;
+  displayName: string | null;
 }
 
 export interface AcceptInviteResult {

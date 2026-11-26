@@ -13,6 +13,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 #[serde(rename_all = "camelCase")]
 pub struct AuthUser {
     pub id: String,
+    pub public_id: Option<String>,
     pub email: String,
     pub display_name: Option<String>,
     pub verified: bool,
@@ -64,6 +65,7 @@ pub struct TeamSummary {
 #[serde(rename_all = "camelCase")]
 pub struct TeamMember {
     pub user_id: String,
+    pub public_id: Option<String>,
     pub email: String,
     pub display_name: Option<String>,
     pub role: String,
@@ -87,11 +89,31 @@ struct TeamsResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct InvitePreview {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MyInvite {
+    pub id: String,
+    pub team_id: String,
     pub team_name: String,
     pub role: String,
-    pub email: String,
-    pub matches: bool,
+    pub expires_at: i64,
+    pub created_at: i64,
+    pub invited_by: InviteUser,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteUser {
+    pub public_id: Option<String>,
+    pub display_name: Option<String>,
+}
+
+/// Kết quả tra ID trước khi mời. Không có email — server cố tình không trả.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserLookup {
+    pub public_id: Option<String>,
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -144,7 +166,8 @@ pub struct RepoToken {
 #[serde(rename_all = "camelCase")]
 pub struct PendingInvite {
     pub id: String,
-    pub email: String,
+    pub public_id: Option<String>,
+    pub display_name: Option<String>,
     pub role: String,
     pub expires_at: i64,
     pub created_at: i64,
@@ -153,6 +176,11 @@ pub struct PendingInvite {
 #[derive(Debug, Clone, Deserialize)]
 struct InvitesResult {
     invites: Vec<PendingInvite>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct MyInvitesResult {
+    invites: Vec<MyInvite>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -311,12 +339,12 @@ impl AuthApi {
         &self,
         access: &str,
         team_id: &str,
-        email: &str,
+        public_id: &str,
         role: &str,
     ) -> Result<()> {
         let (status, text) = self.post(
             &format!("/teams/{team_id}/invites"),
-            &serde_json::json!({ "email": email, "role": role }),
+            &serde_json::json!({ "publicId": public_id, "role": role }),
             Some(access),
         )?;
         let _: serde_json::Value = parse(status, &text)?;
@@ -355,8 +383,36 @@ impl AuthApi {
         Ok(())
     }
 
-    pub fn invite_preview(&self, access: &str, token: &str) -> Result<InvitePreview> {
-        let (status, text) = self.get(&format!("/invites/{token}"), Some(access))?;
+    /// Lời mời đang chờ cho chính mình (thông báo trong tài khoản).
+    pub fn my_invites(&self, access: &str) -> Result<Vec<MyInvite>> {
+        let (status, text) = self.get("/me/invites", Some(access))?;
+        let parsed: MyInvitesResult = parse(status, &text)?;
+        Ok(parsed.invites)
+    }
+
+    pub fn accept_my_invite(&self, access: &str, invite_id: &str) -> Result<AcceptInviteResult> {
+        let (status, text) = self.post(
+            &format!("/me/invites/{invite_id}/accept"),
+            &serde_json::json!({}),
+            Some(access),
+        )?;
+        parse(status, &text)
+    }
+
+    pub fn decline_my_invite(&self, access: &str, invite_id: &str) -> Result<()> {
+        let (status, text) = self.post(
+            &format!("/me/invites/{invite_id}/decline"),
+            &serde_json::json!({}),
+            Some(access),
+        )?;
+        let _: serde_json::Value = parse(status, &text)?;
+        Ok(())
+    }
+
+    /// Tra tên hiển thị theo ID công khai trước khi mời.
+    pub fn lookup_user(&self, access: &str, public_id: &str) -> Result<UserLookup> {
+        let (status, text) =
+            self.get(&format!("/users/lookup?publicId={public_id}"), Some(access))?;
         parse(status, &text)
     }
 
@@ -420,15 +476,6 @@ impl AuthApi {
             self.delete(&format!("/teams/{team_id}/invites/{invite_id}"), access)?;
         let _: serde_json::Value = parse(status, &text)?;
         Ok(())
-    }
-
-    pub fn accept_invite(&self, access: &str, token: &str) -> Result<AcceptInviteResult> {
-        let (status, text) = self.post(
-            &format!("/invites/{token}/accept"),
-            &serde_json::json!({}),
-            Some(access),
-        )?;
-        parse(status, &text)
     }
 
     fn url(&self, path: &str) -> String {

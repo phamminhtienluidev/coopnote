@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use coopnote_core::auth;
 use coopnote_core::auth::api::{
-    AcceptInviteResult, AuthUser, DeviceInfo, InvitePreview, PendingInvite, RepoInfo, RepoSetup,
-    TeamDetail, TeamSummary,
+    AcceptInviteResult, AuthUser, DeviceInfo, MyInvite, PendingInvite, RepoInfo, RepoSetup,
+    TeamDetail, TeamSummary, UserLookup,
 };
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
@@ -872,11 +872,11 @@ pub fn team_get(state: State<'_, AppState>, team_id: String) -> Result<TeamDetai
 pub fn team_invite(
     state: State<'_, AppState>,
     team_id: String,
-    email: String,
+    public_id: String,
     role: String,
 ) -> Result<()> {
     let (api, access) = api_and_access(&state)?;
-    api.invite_member(&access, &team_id, &email, &role)
+    api.invite_member(&access, &team_id, &public_id, &role)
 }
 
 #[tauri::command]
@@ -938,16 +938,29 @@ pub fn invite_cancel(state: State<'_, AppState>, team_id: String, invite_id: Str
     api.cancel_invite(&access, &team_id, &invite_id)
 }
 
+/// Lời mời đang chờ của chính tài khoản này (thông báo trong app).
 #[tauri::command]
-pub fn invite_preview(state: State<'_, AppState>, token: String) -> Result<InvitePreview> {
+pub fn me_invites(state: State<'_, AppState>) -> Result<Vec<MyInvite>> {
     let (api, access) = api_and_access(&state)?;
-    api.invite_preview(&access, &token)
+    api.my_invites(&access)
 }
 
 #[tauri::command]
-pub fn invite_accept(state: State<'_, AppState>, token: String) -> Result<AcceptInviteResult> {
+pub fn invite_accept(state: State<'_, AppState>, invite_id: String) -> Result<AcceptInviteResult> {
     let (api, access) = api_and_access(&state)?;
-    api.accept_invite(&access, &token)
+    api.accept_my_invite(&access, &invite_id)
+}
+
+#[tauri::command]
+pub fn invite_decline(state: State<'_, AppState>, invite_id: String) -> Result<()> {
+    let (api, access) = api_and_access(&state)?;
+    api.decline_my_invite(&access, &invite_id)
+}
+
+#[tauri::command]
+pub fn user_lookup(state: State<'_, AppState>, public_id: String) -> Result<UserLookup> {
+    let (api, access) = api_and_access(&state)?;
+    api.lookup_user(&access, &public_id)
 }
 
 #[tauri::command]

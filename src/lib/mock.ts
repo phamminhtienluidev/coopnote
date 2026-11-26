@@ -3,7 +3,7 @@ import type {
   AssetSaved,
   AppSettings,
   AuthDevice,
-  InvitePreview,
+  MyInvite,
   PersonalRepoSetup,
   RepoInfo,
   RepoSetup,
@@ -365,12 +365,19 @@ export function mockTeamDetail(teamId: string): TeamDetail {
   };
 }
 
-export const mockInvitePreview: InvitePreview = {
-  teamName: "Nhóm demo",
-  role: "editor",
-  email: "demo@coopnote.app",
-  matches: true,
-};
+export function mockMyInvites(): MyInvite[] {
+  return [
+    {
+      id: "invite-demo",
+      teamId: "team-demo",
+      teamName: "Nhóm demo",
+      role: "editor",
+      expiresAt: Date.now() / 1000 + 7 * 24 * 3600,
+      createdAt: Date.now() / 1000,
+      invitedBy: { publicId: "demo0001", displayName: "Chủ nhóm" },
+    },
+  ];
+}
 
 export const mockAcceptInvite: AcceptInviteResult = { teamId: "team-demo", role: "editor" };
 // --- Ảnh (M8) ---
