@@ -570,7 +570,7 @@ pub fn sync_push(state: State<'_, AppState>) -> Result<SyncStatus> {
         .ok_or_else(|| AppError::Unsupported("vault chưa gắn team/repo".into()))?;
     // Đảm bảo mọi thay đổi đang có được commit trước khi đẩy.
     if repo.status()?.changed > 0 {
-        repo.commit_all("coopnote: đồng bộ tự động")?;
+        repo.commit_all(&with_machine(&state, "coopnote: đồng bộ tự động"))?;
     }
     let token = maybe_repo_token(&state, &config)?;
     repo.push(token.as_deref())?;
@@ -1103,6 +1103,14 @@ pub struct GitStatusDto {
     pub enclosing_repo: Option<String>,
 }
 
+/// Gắn trailer `Coopnote-Machine` vào commit để server biết máy nào vừa push.
+fn with_machine(state: &AppState, message: &str) -> String {
+    format!(
+        "{message}\n\nCoopnote-Machine: {}",
+        state.settings.machine_id()
+    )
+}
+
 fn vault_root(state: &State<'_, AppState>) -> Result<std::path::PathBuf> {
     with_vault(state, |v| Ok(v.root().to_path_buf()))
 }
@@ -1167,7 +1175,7 @@ pub fn git_commit(state: State<'_, AppState>, message: Option<String>) -> Result
             }
         )
     });
-    repo.commit_all(&text)
+    repo.commit_all(&with_machine(&state, &text))
 }
 
 #[tauri::command]

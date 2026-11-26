@@ -11,6 +11,8 @@ const MAX_URL_LEN: usize = 300;
 #[serde(default)]
 pub struct Settings {
     pub api_url: Option<String>,
+    /// ID máy (không bí mật) — ghi vào commit để biết máy nào vừa push.
+    pub machine_id: Option<String>,
 }
 
 /// Trạng thái hiển thị cho màn Cài đặt.
@@ -79,10 +81,45 @@ impl SettingsStore {
         }
     }
 
+    /// ID máy ổn định cho bản cài này. Sinh một lần rồi lưu.
+    ///
+    /// Không phải bí mật: nó chỉ để hiện "bản mới từ máy X" và để server biết
+    /// máy nào vừa push. Không dùng tên máy thật (tránh lộ tên người dùng).
+    pub fn machine_id(&self) -> String {
+        let mut settings = self.load();
+        if let Some(id) = settings.machine_id.clone() {
+            return id;
+        }
+        let id = new_machine_id();
+        settings.machine_id = Some(id.clone());
+        let _ = self.save(&settings);
+        id
+    }
+
     /// URL thực tế dùng để tạo `AuthApi`.
     pub fn effective_url(&self) -> Option<String> {
         self.view().api_url
     }
+}
+
+const MACHINE_ID_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
+
+fn new_machine_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+
+    let mut seed = std::collections::hash_map::RandomState::new().build_hasher();
+    seed.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0),
+    );
+    let value = seed.finish();
+    value
+        .to_le_bytes()
+        .iter()
+        .map(|byte| MACHINE_ID_ALPHABET[*byte as usize % MACHINE_ID_ALPHABET.len()] as char)
+        .collect()
 }
 
 /// Chuẩn hoá + kiểm tra địa chỉ server do người dùng nhập.
@@ -253,12 +290,27 @@ mod tests {
         store
             .save(&Settings {
                 api_url: Some("http://127.0.0.1:8787".into()),
+                ..Settings::default()
             })
             .expect("save");
         assert_eq!(
             store.load().api_url.as_deref(),
             Some("http://127.0.0.1:8787")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn machine_id_is_stable_and_valid() {
+        let dir = std::env::temp_dir().join(format!("coopnote-machine-{}", std::process::id()));
+        let store = SettingsStore::new(&dir);
+        let id = store.machine_id();
+        assert_eq!(id.len(), 8, "ID máy phải 8 ký tự");
+        assert!(
+            id.chars().all(|c| MACHINE_ID_ALPHABET.contains(&(c as u8))),
+            "ID máy chỉ dùng ký tự trong bảng: {id}"
+        );
+        assert_eq!(store.machine_id(), id, "lần sau phải đọc lại ID đã lưu");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

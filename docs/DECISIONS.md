@@ -426,7 +426,7 @@ khi ADR-024 được làm.
 
 ## ADR-024 · Kênh push để nhận bản mới ngay
 
-**Trạng thái:** Code xong (2026-11-26) — còn cấu hình GitHub App + deploy + trailer machine id
+**Trạng thái:** Code xong (2026-11-26) — còn cấu hình GitHub App `push` + deploy HTTPS
 
 **Vấn đề:** muốn nhận bản mới **ngay khi đồng đội push** mà không polling thì phải có kênh báo.
 Git không tự báo; GitHub báo cho server qua webhook. Backend đã là bắt buộc cho team/invite/GitHub App
@@ -443,6 +443,7 @@ nên không phải thêm hạ tầng.
 **Còn lại (bắt buộc để chạy thật):**
 1. GitHub App → **Permissions & events** → bật event **`push`** (có thể phải chấp nhận lại installation).
 2. Deploy backend có **HTTPS công khai** để GitHub gọi webhook.
-3. Client ghi trailer `Coopnote-Machine: <id>` khi commit (chưa làm — hiện machineId = null).
+3. ✅ Client sinh `machine_id` (8 ký tự, lưu trong settings.json) và gắn trailer
+   `Coopnote-Machine: <id>` vào mọi commit → server đọc được máy nào vừa push.
 
 **Không tự động:** push vẫn bấm tay; xung đột vẫn mở panel cho người dùng chọn.
