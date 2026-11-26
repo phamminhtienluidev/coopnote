@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
 import auth from "./routes/auth";
+import events from "./routes/events";
 import github from "./routes/github";
 import me from "./routes/me";
 import teams from "./routes/teams";
@@ -17,6 +18,7 @@ app.route("/auth", auth);
 app.route("/", me);
 app.route("/", teams);
 app.route("/", github);
+app.route("/", events);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 

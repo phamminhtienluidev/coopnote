@@ -424,23 +424,26 @@ khi ADR-024 được làm.
 
 ---
 
-## ADR-024 · Kênh push để nhận bản mới ngay (đề xuất, CHƯA làm)
+## ADR-024 · Kênh push để nhận bản mới ngay (backend xong, client chưa)
 
-**Trạng thái:** Đề xuất — cần quyết định + điều kiện triển khai
+**Trạng thái:** Đang làm — backend 2026-11-26, client chưa
 
 **Vấn đề:** muốn "chỉ gọi đúng 1 lần khi có người push" mà không polling thì phải có ai đó **báo**
-cho app biết. Git không tự báo; GitHub chỉ báo cho server qua webhook.
+cho app. Git không tự báo; GitHub chỉ báo cho server qua webhook. Backend đã là bắt buộc cho
+team/invite/GitHub App nên không phải thêm hạ tầng mới.
 
-**Đề xuất:**
-1. GitHub App bật event **`push`** (Settings → Permissions & events; có thể phải chấp nhận lại
-   installation).
-2. Backend nhận webhook `push` (đã có sẵn endpoint + verify HMAC) → tra repo/team → phát sự kiện
-   cho các client đang kết nối qua **SSE** (một kết nối giữ mở, không timer).
-3. Client Rust mở SSE khi đã đăng nhập; nhận sự kiện thì gọi `sync_check` + `sync_pull` **một lần**.
-4. Mất kết nối → fallback: kiểm tra 1 lần khi mở app (ADR-023).
+**Đã làm (backend):**
+- `GET /events` (SSE, cần đăng nhập): server giữ kết nối; client chỉ nhận repo mình có quyền.
+- Webhook `push` (đã có verify HMAC) → `publishPush` tới đúng client.
+- `parseMachineId`: đọc trailer `Coopnote-Machine: <id>` trong commit message.
+- Heartbeat 20 giây (để proxy không cắt kết nối im lặng).
+- Test: 77/77 (gồm lọc theo repo, client lỗi không phá vòng gửi, webhook chữ ký đúng/sai).
 
-**Điều kiện:** webhook cần URL **HTTPS công khai** → phải deploy backend (VPS/domain) hoặc tunnel.
-Chưa deploy thì chỉ code + test local được, không chạy thật.
+**Còn lại:**
+1. GitHub App bật event **`push`** (Settings → Permissions & events; có thể phải chấp nhận lại).
+2. Client Rust: mở SSE khi đăng nhập → phát event Tauri → frontend gọi `sync_check` + `sync_pull`
+   **một lần** (giữ guard: không kéo khi đang gõ/chưa lưu hoặc đang conflict).
+3. Máy ghi trailer `Coopnote-Machine` khi commit để biết máy nào vừa push.
+4. Deploy HTTPS công khai để GitHub gọi được webhook.
 
-**Ước lượng:** backend (SSE + fan-out + xử lý webhook `push` + test) ~0,5–1 ngày; client SSE ~0,5 ngày;
-cấu hình GitHub App + deploy ~0,5 ngày.
+**Fallback:** chưa có kênh push thì kiểm tra 1 lần khi mở app (ADR-023).

@@ -14,6 +14,7 @@ import {
   verifyUserInstallState,
   verifyWebhookSignature,
 } from "../lib/github";
+import { parseMachineId, publishPush } from "../lib/events";
 import { newId } from "../lib/ids";
 import { requireAuth } from "../middleware/auth";
 
@@ -438,7 +439,26 @@ github.post("/github/webhook", async (c) => {
     action?: string;
     installation?: { id?: number };
     repositories_removed?: { full_name?: string }[];
+    repositories?: { full_name?: string }[];
+    repository?: { full_name?: string };
+    head_commit?: { message?: string };
+    commits?: { message?: string }[];
   };
+
+  // Push: báo cho client đang mở để họ kéo MỘT lần. Không cần installation_id.
+  if (event === "push") {
+    const repo = payload.repository?.full_name;
+    if (repo) {
+      publishPush({
+        repo,
+        machineId: parseMachineId(
+          payload.head_commit?.message ?? payload.commits?.[0]?.message ?? null,
+        ),
+        at: nowSec(),
+      });
+    }
+    return c.json({ ok: true }, 202);
+  }
 
   const installationId = payload.installation?.id ? String(payload.installation.id) : null;
   if (!installationId) return c.json({ ok: true, ignored: true }, 202);
