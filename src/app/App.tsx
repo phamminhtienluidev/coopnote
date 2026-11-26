@@ -271,6 +271,50 @@ export function App() {
     };
   }, [auth?.signedIn, syncConfigured, refreshGit]);
 
+  // Kênh nhận push: mở một lần khi đã đăng nhập. Không polling.
+  useEffect(() => {
+    if (!auth?.signedIn) return;
+    void ipc.syncEventsStart().catch(() => {});
+  }, [auth?.signedIn]);
+
+  /** Server báo có người push → kéo đúng một lần, cùng điều kiện an toàn. */
+  const handleRemotePush = useCallback(async () => {
+    if (conflictRef.current || dirty.current || saveStateRef.current === "saving") return;
+    try {
+      const pulled = await ipc.syncPull();
+      setSync(pulled);
+      if (pulled.state === "conflict") {
+        setSyncOpen(true);
+        return;
+      }
+      setDataVersion((v) => v + 1);
+      void refreshGit();
+    } catch {
+      // Mất mạng: bỏ qua; lần push sau server sẽ báo lại.
+    }
+  }, [refreshGit]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const off = await listen<string>("coopnote://remote-push", () => {
+          void handleRemotePush();
+        });
+        if (disposed) off();
+        else unlisten = off;
+      } catch {
+        // Chạy trong browser: không có Tauri event.
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [handleRemotePush]);
   /** Ghi ngay nội dung đang chờ (dùng khi đổi note, blur, đóng app). */
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);

@@ -424,26 +424,25 @@ khi ADR-024 được làm.
 
 ---
 
-## ADR-024 · Kênh push để nhận bản mới ngay (backend xong, client chưa)
+## ADR-024 · Kênh push để nhận bản mới ngay
 
-**Trạng thái:** Đang làm — backend 2026-11-26, client chưa
+**Trạng thái:** Code xong (2026-11-26) — còn cấu hình GitHub App + deploy + trailer machine id
 
-**Vấn đề:** muốn "chỉ gọi đúng 1 lần khi có người push" mà không polling thì phải có ai đó **báo**
-cho app. Git không tự báo; GitHub chỉ báo cho server qua webhook. Backend đã là bắt buộc cho
-team/invite/GitHub App nên không phải thêm hạ tầng mới.
+**Vấn đề:** muốn nhận bản mới **ngay khi đồng đội push** mà không polling thì phải có kênh báo.
+Git không tự báo; GitHub báo cho server qua webhook. Backend đã là bắt buộc cho team/invite/GitHub App
+nên không phải thêm hạ tầng.
 
-**Đã làm (backend):**
-- `GET /events` (SSE, cần đăng nhập): server giữ kết nối; client chỉ nhận repo mình có quyền.
-- Webhook `push` (đã có verify HMAC) → `publishPush` tới đúng client.
-- `parseMachineId`: đọc trailer `Coopnote-Machine: <id>` trong commit message.
-- Heartbeat 20 giây (để proxy không cắt kết nối im lặng).
-- Test: 77/77 (gồm lọc theo repo, client lỗi không phá vòng gửi, webhook chữ ký đúng/sai).
+**Đã làm:**
+- `GET /events` (SSE, cần đăng nhập): server giữ kết nối; mỗi client chỉ nhận repo mình có quyền.
+- Webhook `push` (verify HMAC) → `publishPush` tới đúng client; đọc `Coopnote-Machine` từ commit.
+- Client Rust: `stream_events` (ureq, không timeout toàn cục) + thread nối lại sau 5 giây nếu đứt;
+  phát event Tauri `coopnote://remote-push`; đóng kênh khi logout/đổi server.
+- Frontend: nghe event → `sync_pull` **một lần** (guard: không kéo khi đang gõ/chưa lưu/đang conflict).
+- Test backend: 77/77 (lọc repo, client lỗi, webhook đúng/sai chữ ký, parse machine id).
 
-**Còn lại:**
-1. GitHub App bật event **`push`** (Settings → Permissions & events; có thể phải chấp nhận lại).
-2. Client Rust: mở SSE khi đăng nhập → phát event Tauri → frontend gọi `sync_check` + `sync_pull`
-   **một lần** (giữ guard: không kéo khi đang gõ/chưa lưu hoặc đang conflict).
-3. Máy ghi trailer `Coopnote-Machine` khi commit để biết máy nào vừa push.
-4. Deploy HTTPS công khai để GitHub gọi được webhook.
+**Còn lại (bắt buộc để chạy thật):**
+1. GitHub App → **Permissions & events** → bật event **`push`** (có thể phải chấp nhận lại installation).
+2. Deploy backend có **HTTPS công khai** để GitHub gọi webhook.
+3. Client ghi trailer `Coopnote-Machine: <id>` khi commit (chưa làm — hiện machineId = null).
 
-**Fallback:** chưa có kênh push thì kiểm tra 1 lần khi mở app (ADR-023).
+**Không tự động:** push vẫn bấm tay; xung đột vẫn mở panel cho người dùng chọn.

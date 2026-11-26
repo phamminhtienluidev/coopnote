@@ -5,6 +5,7 @@
 
 use crate::error::{AppError, Result};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::io::BufRead;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -306,6 +307,52 @@ impl AuthApi {
     pub fn me(&self, access_token: &str) -> Result<AuthUser> {
         let (status, text) = self.get("/me", Some(access_token))?;
         parse(status, &text)
+    }
+
+    /// Mở kênh SSE và gọi `on_event` mỗi khi server báo có push (blocking).
+    ///
+    /// Không phải polling: chỉ một kết nối, server ghi khi có việc. Hàm trả về khi
+    /// server đóng kết nối, lỗi mạng, hoặc `should_stop()` trả true.
+    pub fn stream_events(
+        &self,
+        access: &str,
+        should_stop: impl Fn() -> bool,
+        mut on_event: impl FnMut(&str),
+    ) -> Result<()> {
+        // Agent riêng: KHÔNG đặt timeout toàn cục, nếu không kết nối dài sẽ bị cắt.
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(None)
+            .build()
+            .into();
+
+        let response = agent
+            .get(&self.url("/events"))
+            .header("authorization", &format!("Bearer {access}"))
+            .header("accept", "text/event-stream")
+            .call()
+            .map_err(|err| AppError::Network(err.to_string()))?;
+
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Err(AppError::Network(format!("kênh sự kiện trả HTTP {status}")));
+        }
+
+        let reader = std::io::BufReader::new(response.into_body().into_reader());
+        let mut data = String::new();
+        for line in reader.lines() {
+            if should_stop() {
+                return Ok(());
+            }
+            let line = line.map_err(|err| AppError::Network(err.to_string()))?;
+            if let Some(rest) = line.strip_prefix("data:") {
+                data.push_str(rest.trim());
+            } else if line.is_empty() && !data.is_empty() {
+                on_event(&data);
+                data.clear();
+            }
+        }
+        Ok(())
     }
 
     pub fn devices(&self, access_token: &str) -> Result<Vec<DeviceInfo>> {

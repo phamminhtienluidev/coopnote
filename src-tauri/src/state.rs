@@ -5,13 +5,35 @@ use coopnote_core::index::Index;
 use coopnote_core::settings::SettingsStore;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::Vault;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Kênh SSE đang mở: chỉ một kết nối, không polling.
+pub struct EventsHandle {
+    stop: Arc<AtomicBool>,
+    _thread: std::thread::JoinHandle<()>,
+}
+
+impl EventsHandle {
+    pub fn new(stop: Arc<AtomicBool>, thread: std::thread::JoinHandle<()>) -> Self {
+        Self {
+            stop,
+            _thread: thread,
+        }
+    }
+
+    pub fn stop_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stop)
+    }
+}
 
 /// Phiên đăng nhập trong bộ nhớ tiến trình. Refresh token nằm ở keyring.
 pub struct AuthState {
     pub api: Option<AuthApi>,
     pub access: Option<String>,
     pub user: Option<AuthUser>,
+    /// Kênh nhận thông báo push (nếu đang mở).
+    pub events: Option<EventsHandle>,
 }
 
 impl AuthState {
@@ -20,14 +42,23 @@ impl AuthState {
             api,
             access: None,
             user: None,
+            events: None,
         }
     }
 
     /// Đổi server: token cũ thuộc server cũ nên phải bỏ hết.
     pub fn set_api(&mut self, url: Option<String>) {
+        self.stop_events();
         self.api = url.map(AuthApi::new);
         self.access = None;
         self.user = None;
+    }
+
+    /// Đóng kênh SSE (không join để khỏi chặn UI; thread tự thoát ở heartbeat kế tiếp).
+    pub fn stop_events(&mut self) {
+        if let Some(handle) = self.events.take() {
+            handle.stop_flag().store(true, Ordering::Relaxed);
+        }
     }
 }
 

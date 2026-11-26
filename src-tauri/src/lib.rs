@@ -54,6 +54,7 @@ pub fn run() {
             commands::sync_resolve,
             commands::sync_finish_merge,
             commands::sync_abort,
+            commands::sync_events_start,
             commands::auth_state,
             commands::settings_get,
             commands::settings_set_api_url,

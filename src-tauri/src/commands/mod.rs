@@ -14,7 +14,7 @@ use coopnote_core::vault::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::{Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Trạng thái đồng bộ hiển thị ở status bar. M6 sẽ làm cho nó sống.
 #[derive(Debug, Clone, Serialize)]
@@ -744,6 +744,52 @@ pub fn settings_set_api_url(
     Ok(state.settings.view())
 }
 
+/// Mở kênh nhận thông báo push (SSE).
+///
+/// Không polling: đúng một kết nối; server chỉ ghi khi có người push. Kênh đứt
+/// thì nối lại sau 5 giây (nối lại kênh, không phải hỏi dữ liệu).
+#[tauri::command]
+pub fn sync_events_start(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    restore_session(&state)?;
+    let mut auth = lock_auth(&state)?;
+    if auth.events.is_some() {
+        return Ok(());
+    }
+    let (Some(api), Some(access)) = (auth.api.clone(), auth.access.clone()) else {
+        return Ok(());
+    };
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_thread = Arc::clone(&stop);
+    let handle = app.clone();
+    let thread = std::thread::spawn(move || {
+        while !stop_thread.load(Ordering::Relaxed) {
+            let _ = api.stream_events(
+                &access,
+                || stop_thread.load(Ordering::Relaxed),
+                |data| {
+                    let _ = handle.emit("coopnote://remote-push", data.to_string());
+                },
+            );
+            if stop_thread.load(Ordering::Relaxed) {
+                break;
+            }
+            for _ in 0..50 {
+                if stop_thread.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    });
+
+    auth.events = Some(crate::state::EventsHandle::new(stop, thread));
+    Ok(())
+}
+
 #[tauri::command]
 pub fn auth_state(state: State<'_, AppState>) -> Result<AuthStateDto> {
     restore_session(&state)?;
@@ -821,6 +867,7 @@ pub fn auth_logout(state: State<'_, AppState>) -> Result<AuthStateDto> {
     }
 
     let mut auth = lock_auth(&state)?;
+    auth.stop_events();
     if let (Some(api), Some(access)) = (auth.api.clone(), auth.access.clone()) {
         // Mất mạng vẫn phải đăng xuất local.
         let _ = api.logout(&access);

@@ -143,6 +143,11 @@ export const ipc = {
     return isTauri() ? invoke("sync_check") : Promise.resolve(mockSyncStatus);
   },
 
+  /** Mở kênh SSE nhận thông báo push (một kết nối, không polling). */
+  syncEventsStart(): Promise<void> {
+    return isTauri() ? invoke("sync_events_start") : Promise.resolve();
+  },
+
   syncPull(): Promise<SyncStatus> {
     return isTauri() ? invoke("sync_pull") : Promise.resolve(mockSyncStatus);
   },
