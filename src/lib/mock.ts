@@ -3,6 +3,7 @@ import type {
   AssetSaved,
   AuthDevice,
   InvitePreview,
+  PersonalRepoSetup,
   RepoInfo,
   RepoSetup,
   TeamDetail,
@@ -396,5 +397,16 @@ export function mockRepoSetup(): RepoSetup {
     repo: mockRepoInfo(),
     suggestedName: "coopnote-nhom-demo-demo01",
     createUrl: "https://github.com/new?name=coopnote-nhom-demo-demo01&visibility=private",
+  };
+}
+export function mockPersonalRepoSetup(): PersonalRepoSetup {
+  return {
+    githubConnected: false,
+    accountLogin: null,
+    accountType: null,
+    installUrl: "https://github.com/apps/coopnote-app/installations/new?state=demo",
+    repo: null,
+    suggestedName: "coopnote-notes-demo0001",
+    createUrl: "https://github.com/new?name=coopnote-notes-demo0001&visibility=private",
   };
 }

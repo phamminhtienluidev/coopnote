@@ -330,7 +330,12 @@ pub fn backlinks(state: State<'_, AppState>, path: String) -> Result<Vec<Backlin
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VaultSyncConfig {
-    team_id: String,
+    /// `team` | `personal` (file cũ chỉ có teamId → mặc định team).
+    #[serde(default)]
+    #[allow(dead_code)]
+    kind: Option<String>,
+    #[serde(default)]
+    team_id: Option<String>,
     repo_id: String,
     remote: String,
 }
@@ -417,7 +422,7 @@ fn build_sync_status(root: &Path) -> Result<SyncStatus> {
         configured: config.is_some(),
         merge_in_progress: merging,
         conflicts,
-        team_id: config.map(|value| value.team_id),
+        team_id: config.and_then(|value| value.team_id),
     })
 }
 
@@ -464,7 +469,51 @@ pub fn sync_bind(state: State<'_, AppState>, team_id: String) -> Result<SyncStat
     write_sync_config(
         &repo,
         &VaultSyncConfig {
-            team_id,
+            kind: Some("team".into()),
+            team_id: Some(team_id),
+            repo_id: repo_info.id,
+            remote,
+        },
+    )?;
+    build_sync_status(&root)
+}
+
+#[tauri::command]
+pub fn sync_personal_setup(
+    state: State<'_, AppState>,
+) -> Result<coopnote_core::auth::api::PersonalRepoSetup> {
+    let (api, access) = api_and_access(&state)?;
+    api.my_repo_setup(&access)
+}
+
+/// Gắn vault với repo cá nhân (M6c). `full_name = None` → server tự dò theo tên gợi ý.
+#[tauri::command]
+pub fn sync_bind_personal(
+    state: State<'_, AppState>,
+    full_name: Option<String>,
+) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    let (api, access) = api_and_access(&state)?;
+
+    let repo_info = match full_name.as_deref() {
+        Some(name) => api.bind_my_repo(&access, Some(name))?,
+        None => {
+            let setup = api.my_repo_setup(&access)?;
+            match setup.repo {
+                Some(existing) => existing,
+                None => api.bind_my_repo(&access, None)?,
+            }
+        }
+    };
+
+    let repo = GitRepo::open_or_init(&root)?;
+    let remote = format!("https://github.com/{}.git", repo_info.full_name);
+    repo.set_remote(&remote)?;
+    write_sync_config(
+        &repo,
+        &VaultSyncConfig {
+            kind: Some("personal".into()),
+            team_id: None,
             repo_id: repo_info.id,
             remote,
         },

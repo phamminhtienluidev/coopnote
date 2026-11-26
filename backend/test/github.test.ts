@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { repoNameFor, signInstallState } from "../src/lib/github";
+import { repoNameFor, repoNameForUser, signInstallState, signUserInstallState } from "../src/lib/github";
 import { call, env, resetDb } from "./harness";
 
 const PASSWORD = "mat-khau-du-dai-123";
@@ -112,12 +112,17 @@ describe("GitHub App — luồng cài", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("coopnote://github/ok");
 
-    const row = await env.DB.prepare(
-      "SELECT installation_id, account_login, team_id FROM github_installations",
-    ).first<{ installation_id: string; account_login: string; team_id: string }>();
-    expect(row?.installation_id).toBe("123");
-    expect(row?.account_login).toBe("phamminhtienluidev");
-    expect(row?.team_id).toBe(teamId);
+    const installation = await env.DB.prepare(
+      "SELECT installation_id, account_login FROM github_installations",
+    ).first<{ installation_id: string; account_login: string }>();
+    expect(installation?.installation_id).toBe("123");
+    expect(installation?.account_login).toBe("phamminhtienluidev");
+
+    const link = await env.DB.prepare(
+      "SELECT team_id, user_id FROM installation_links WHERE installation_id = '123'",
+    ).first<{ team_id: string; user_id: string | null }>();
+    expect(link?.team_id).toBe(teamId);
+    expect(link?.user_id).toBeNull();
   });
 
   it("setup với state sai/hết hạn bị từ chối, không gọi GitHub", async () => {
@@ -128,12 +133,18 @@ describe("GitHub App — luồng cài", () => {
 });
 
 describe("GitHub App — tạo repo và mint token", () => {
-  async function connectInstallation(teamId: string) {
+  async function connectInstallation(teamId: string, accountType = "User", installationId = "123") {
     await env.DB.prepare(
-      `INSERT INTO github_installations (installation_id, account_login, account_type, team_id, created_at)
-       VALUES ('123', 'phamminhtienluidev', 'User', ?, 1700000000)`,
+      `INSERT OR IGNORE INTO github_installations (installation_id, account_login, account_type, created_at)
+       VALUES (?, 'phamminhtienluidev', ?, 1700000000)`,
     )
-      .bind(teamId)
+      .bind(installationId, accountType)
+      .run();
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO installation_links (id, installation_id, team_id, user_id, created_at)
+       VALUES (?, ?, ?, NULL, 1700000000)`,
+    )
+      .bind(`link-${teamId}`, installationId, teamId)
       .run();
   }
 
@@ -318,8 +329,12 @@ describe("GitHub App — tạo repo và mint token", () => {
     const owner = await signup("owner@example.com");
     const teamId = await createTeam(owner);
     await env.DB.prepare(
-      `INSERT INTO github_installations (installation_id, account_login, account_type, team_id, created_at)
-       VALUES ('123', 'my-org', 'Organization', ?, 1700000000)`,
+      `INSERT INTO github_installations (installation_id, account_login, account_type, created_at)
+       VALUES ('123', 'my-org', 'Organization', 1700000000)`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO installation_links (id, installation_id, team_id, user_id, created_at)
+       VALUES ('link-org', '123', ?, NULL, 1700000000)`,
     ).bind(teamId).run();
 
     stubGithub((url) => {
@@ -404,8 +419,12 @@ describe("GitHub App — webhook", () => {
     const owner = await signup("owner@example.com");
     const teamId = await createTeam(owner);
     await env.DB.prepare(
-      `INSERT INTO github_installations (installation_id, account_login, account_type, team_id, created_at)
-       VALUES ('123', 'x', 'User', ?, 1700000000)`,
+      `INSERT INTO github_installations (installation_id, account_login, account_type, created_at)
+       VALUES ('123', 'x', 'User', 1700000000)`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO installation_links (id, installation_id, team_id, user_id, created_at)
+       VALUES ('link-webhook', '123', ?, NULL, 1700000000)`,
     ).bind(teamId).run();
     await env.DB.prepare(
       `INSERT INTO repos (id, team_id, installation_id, full_name, default_branch, created_at)
@@ -424,5 +443,199 @@ describe("GitHub App — webhook", () => {
     expect(inst?.removed_at).not.toBeNull();
     const repo = await env.DB.prepare("SELECT disconnected_at FROM repos").first<{ disconnected_at: number | null }>();
     expect(repo?.disconnected_at).not.toBeNull();
+  });
+});
+describe("M6c — repo cá nhân", () => {
+  async function connectUserInstallation(userId: string, installationId = "123") {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO github_installations (installation_id, account_login, account_type, created_at)
+       VALUES (?, 'phamminhtienluidev', 'User', 1700000000)`,
+    )
+      .bind(installationId)
+      .run();
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO installation_links (id, installation_id, team_id, user_id, created_at)
+       VALUES (?, ?, NULL, ?, 1700000000)`,
+    )
+      .bind(`ulink-${userId}`, installationId, userId)
+      .run();
+  }
+
+  it("setup cá nhân: chưa kết nối → có installUrl + tên gợi ý deterministic", async () => {
+    const owner = await signup("me@example.com");
+    const res = await get("/me/repo/setup", owner.access);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      githubConnected: boolean;
+      installUrl: string | null;
+      repo: unknown;
+      suggestedName: string;
+      createUrl: string;
+    };
+    expect(body.githubConnected).toBe(false);
+    expect(body.installUrl).toContain("/installations/new?state=");
+    expect(body.repo).toBeNull();
+    expect(body.suggestedName).toBe(repoNameForUser(owner.userId));
+    expect(body.createUrl).toContain(body.suggestedName);
+  });
+
+  it("cài App cho user: state user lưu link user, không phải team", async () => {
+    const owner = await signup("me@example.com");
+    const state = await signUserInstallState(env.AUTH_SECRET, owner.userId);
+
+    stubGithub((url) => {
+      if (url.endsWith("/app/installations/123")) {
+        return jsonResponse({
+          id: 123,
+          account: { login: "phamminhtienluidev", type: "User" },
+          repository_selection: "all",
+        });
+      }
+      return jsonResponse({ message: "not found" }, 404);
+    });
+
+    const res = await call(
+      `/github/setup?installation_id=123&state=${encodeURIComponent(state)}`,
+    );
+    expect(res.status).toBe(302);
+
+    const link = await env.DB.prepare(
+      "SELECT user_id, team_id FROM installation_links WHERE installation_id = '123'",
+    ).first<{ user_id: string | null; team_id: string | null }>();
+    expect(link?.user_id).toBe(owner.userId);
+    expect(link?.team_id).toBeNull();
+  });
+
+  it("một installation phục vụ cả team và cá nhân (không ghi đè nhau)", async () => {
+    const owner = await signup("me@example.com");
+    const teamId = await createTeam(owner);
+    await env.DB.prepare(
+      `INSERT INTO github_installations (installation_id, account_login, account_type, created_at)
+       VALUES ('123', 'phamminhtienluidev', 'User', 1700000000)`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO installation_links (id, installation_id, team_id, user_id, created_at)
+       VALUES ('link-team', '123', ?, NULL, 1700000000)`,
+    ).bind(teamId).run();
+    await connectUserInstallation(owner.userId); // cùng installation 123, link user
+
+    const teamSetup = await get(`/teams/${teamId}/repo/setup`, owner.access);
+    expect(((await teamSetup.json()) as { githubConnected: boolean }).githubConnected).toBe(true);
+
+    const personalSetup = await get("/me/repo/setup", owner.access);
+    expect(((await personalSetup.json()) as { githubConnected: boolean }).githubConnected).toBe(
+      true,
+    );
+
+    const links = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM installation_links WHERE installation_id = '123'",
+    ).first<{ n: number }>();
+    expect(links?.n).toBe(2);
+  });
+
+  it("bind repo cá nhân; lần 2 bị 409", async () => {
+    const owner = await signup("me@example.com");
+    await connectUserInstallation(owner.userId);
+
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_read", expires_at: "2026-11-26T10:00:00Z" });
+      }
+      if (url.endsWith("/repos/phamminhtienluidev/ghi-chu-ca-nhan")) {
+        return jsonResponse({
+          full_name: "phamminhtienluidev/ghi-chu-ca-nhan",
+          default_branch: "main",
+          private: true,
+          clone_url: "https://github.com/phamminhtienluidev/ghi-chu-ca-nhan.git",
+          html_url: "https://github.com/phamminhtienluidev/ghi-chu-ca-nhan",
+        });
+      }
+      return jsonResponse({ message: "not found" }, 404);
+    });
+
+    const bound = await post(
+      "/me/repo",
+      { fullName: "phamminhtienluidev/ghi-chu-ca-nhan" },
+      owner.access,
+    );
+    expect(bound.status).toBe(201);
+
+    const row = await env.DB.prepare("SELECT user_id, team_id, full_name FROM repos").first<{
+      user_id: string | null;
+      team_id: string | null;
+      full_name: string;
+    }>();
+    expect(row?.user_id).toBe(owner.userId);
+    expect(row?.team_id).toBeNull();
+    expect(row?.full_name).toBe("phamminhtienluidev/ghi-chu-ca-nhan");
+
+    const again = await post(
+      "/me/repo",
+      { fullName: "phamminhtienluidev/ghi-chu-ca-nhan" },
+      owner.access,
+    );
+    expect(again.status).toBe(409);
+  });
+
+  it("tự dò repo cá nhân theo tên gợi ý", async () => {
+    const owner = await signup("me@example.com");
+    await connectUserInstallation(owner.userId);
+    const name = repoNameForUser(owner.userId);
+
+    stubGithub((url) => {
+      if (url.endsWith("/access_tokens")) {
+        return jsonResponse({ token: "ghs_read", expires_at: "2026-11-26T10:00:00Z" });
+      }
+      if (url.includes("/installation/repositories")) {
+        return jsonResponse({
+          total_count: 1,
+          repositories: [
+            {
+              full_name: `phamminhtienluidev/${name}`,
+              default_branch: "main",
+              private: true,
+              clone_url: `https://github.com/phamminhtienluidev/${name}.git`,
+              html_url: `https://github.com/phamminhtienluidev/${name}`,
+            },
+          ],
+        });
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
+    const res = await post("/me/repo", {}, owner.access);
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { repo: { fullName: string } }).repo.fullName).toBe(
+      `phamminhtienluidev/${name}`,
+    );
+  });
+
+  it("token repo cá nhân: chủ sở hữu được, người khác 404", async () => {
+    const owner = await signup("me@example.com");
+    const other = await signup("khac@example.com");
+    await connectUserInstallation(owner.userId);
+    await env.DB.prepare(
+      `INSERT INTO repos (id, team_id, user_id, installation_id, full_name, default_branch, created_at)
+       VALUES ('repo-me', NULL, ?, '123', 'phamminhtienluidev/ghi-chu', 'main', 1700000000)`,
+    )
+      .bind(owner.userId)
+      .run();
+
+    let sentRepos: string[] | undefined;
+    stubGithub((url, init) => {
+      if (url.endsWith("/access_tokens")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { repositories?: string[] };
+        sentRepos = body.repositories;
+        return jsonResponse({ token: "ghs_scoped", expires_at: "2026-11-26T10:00:00Z" });
+      }
+      return jsonResponse({ message: "unexpected" }, 500);
+    });
+
+    const ok = await post("/repos/repo-me/token", {}, owner.access);
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { token: string }).token).toBe("ghs_scoped");
+    expect(sentRepos).toEqual(["ghi-chu"]);
+
+    expect((await post("/repos/repo-me/token", {}, other.access)).status).toBe(404);
   });
 });

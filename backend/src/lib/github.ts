@@ -208,6 +208,32 @@ export async function signInstallState(secret: string, teamId: string): Promise<
     .sign(new TextEncoder().encode(secret));
 }
 
+/** State cho luồng cài App phục vụ **repo cá nhân** (không gắn team). */
+export async function signUserInstallState(secret: string, userId: string): Promise<string> {
+  const now = nowSec();
+  return new SignJWT({ user: userId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt(now)
+    .setExpirationTime(now + 600)
+    .setAudience("github-install-user")
+    .sign(new TextEncoder().encode(secret));
+}
+
+export async function verifyUserInstallState(
+  secret: string,
+  token: string,
+): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
+      algorithms: ["HS256"],
+      audience: "github-install-user",
+    });
+    return typeof payload["user"] === "string" ? payload["user"] : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyInstallState(secret: string, token: string): Promise<string | null> {
   try {
     const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
@@ -250,19 +276,29 @@ export async function verifyWebhookSignature(
   return safeEqual(expected, header.slice("sha256=".length));
 }
 
-/**
- * Tên repo từ tên team + id team. **Deterministic** để link "tạo repo" và bước
- * tự dò repo sau đó luôn khớp nhau (không dùng random).
- */
-export function repoNameFor(teamName: string, teamId: string): string {
-  const base = teamName
+function slug(value: string, max: number): string {
+  return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/gi, "d")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 32);
+    .slice(0, max);
+}
+
+/**
+ * Tên repo từ tên team + id team. **Deterministic** để link "tạo repo" và bước
+ * tự dò repo sau đó luôn khớp nhau (không dùng random).
+ */
+export function repoNameFor(teamName: string, teamId: string): string {
+  const base = slug(teamName, 32);
   const suffix = teamId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 6) || "team";
   return `coopnote-${base || "team"}-${suffix}`;
+}
+
+/** Repo cá nhân: tên cố định theo user để link tạo và tự dò khớp nhau. */
+export function repoNameForUser(userId: string): string {
+  const suffix = userId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 8) || "notes";
+  return `coopnote-notes-${suffix}`;
 }

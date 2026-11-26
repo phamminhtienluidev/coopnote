@@ -35,6 +35,7 @@ backend tạo repo private trên GitHub của owner và cấp token ngắn hạn
 | [docs/M6b.md](docs/M6b.md) | Báo cáo M6b: App JWT, bind repo, mint token 1 repo, webhook, 15 test |
 | [docs/SYNC-UX.md](docs/SYNC-UX.md) | Đánh giá ảnh hưởng người dùng của luồng sync qua App token |
 | [docs/M7.md](docs/M7.md) | Báo cáo M7: pull/push/merge/conflict, abort, phát hiện merge dở, 7 test |
+| [docs/M6c.md](docs/M6c.md) | Báo cáo M6c: repo cá nhân, installation_links, token theo chủ sở hữu |
 | [design-system/coopnote/MASTER.md](design-system/coopnote/MASTER.md) | Token thiết kế |
 | [design-system/coopnote/pages/app-shell.md](design-system/coopnote/pages/app-shell.md) | Override cho app shell |
 

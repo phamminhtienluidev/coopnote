@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, GitMerge, Loader2, X } from "lucide-react";
 import { ipc } from "@/lib/ipc";
 import { errInfo } from "@/lib/errors";
-import type { SyncConflict, SyncStatus } from "@/lib/types";
+import type { PersonalRepoSetup, SyncConflict, SyncStatus } from "@/lib/types";
 
 interface Props {
   open: boolean;
@@ -17,6 +17,8 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [custom, setCustom] = useState<Record<string, string>>({});
+  const [personal, setPersonal] = useState<PersonalRepoSetup | null>(null);
+  const [personalInput, setPersonalInput] = useState("");
 
   const refreshConflicts = useCallback(async () => {
     try {
@@ -31,7 +33,16 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
     setError(null);
     setNotice(null);
     if (status?.mergeInProgress) void refreshConflicts();
-  }, [open, status?.mergeInProgress, refreshConflicts]);
+    if (!status?.configured) {
+      void (async () => {
+        try {
+          setPersonal(await ipc.syncPersonalSetup());
+        } catch {
+          setPersonal(null);
+        }
+      })();
+    }
+  }, [open, status?.mergeInProgress, status?.configured, refreshConflicts]);
 
   if (!open) return null;
 
@@ -52,6 +63,15 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
     if (message) setNotice(message);
     if (next.mergeInProgress) void refreshConflicts();
     else setConflicts([]);
+  };
+
+  const copy = async (value: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(`Đã sao chép ${what}.`);
+    } catch {
+      setNotice(`${what}: ${value}`);
+    }
   };
 
   const label =
@@ -127,6 +147,121 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
               Mở <b>Team</b> → chọn team → <b>Đồng bộ vault này với team</b>.
             </p>
           )}
+
+          {!status?.configured ? (
+            <section className="mt-3 border-t pt-3">
+              <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                Repo cá nhân (mở trên thiết bị khác)
+              </h2>
+
+              {!personal ? (
+                <p style={{ color: "var(--muted-fg)" }}>Đang tải…</p>
+              ) : !personal.githubConnected ? (
+                <div className="space-y-1" style={{ fontSize: 12 }}>
+                  <p style={{ color: "var(--muted-fg)" }}>
+                    Cần cài GitHub App 1 lần (chọn All repositories), sau đó tạo 1 repo private.
+                  </p>
+                  {personal.installUrl ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ height: 24, fontSize: 11.5 }}
+                      onClick={() => void copy(personal.installUrl ?? "", "link cài App")}
+                    >
+                      Sao chép link cài App
+                    </button>
+                  ) : null}
+                </div>
+              ) : !personal.repo ? (
+                <div className="space-y-1" style={{ fontSize: 12 }}>
+                  <p style={{ color: "var(--muted-fg)" }}>
+                    Đã kết nối <b>{personal.accountLogin}</b>. Tạo repo private tên{" "}
+                    <code>{personal.suggestedName}</code> rồi bấm kiểm tra.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ height: 24, fontSize: 11.5 }}
+                      onClick={() => void copy(personal.createUrl, "link tạo repo")}
+                    >
+                      Sao chép link tạo repo
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-variant="primary"
+                      style={{ height: 24, fontSize: 11.5 }}
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          const next = await ipc.syncBindPersonal();
+                          apply(next, "Đã gắn repo cá nhân.");
+                          setPersonal(await ipc.syncPersonalSetup());
+                        })
+                      }
+                    >
+                      Đã tạo xong — kiểm tra
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      style={{
+                        flex: 1,
+                        height: 26,
+                        padding: "0 8px",
+                        border: "1px solid var(--border)",
+                        borderRadius: "var(--r-sm)",
+                        background: "var(--bg)",
+                        color: "var(--fg)",
+                        fontSize: 11.5,
+                      }}
+                      placeholder="hoặc dán owner/repo"
+                      value={personalInput}
+                      onChange={(e) => setPersonalInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ height: 26, fontSize: 11.5 }}
+                      disabled={busy || !personalInput.includes("/")}
+                      onClick={() =>
+                        void run(async () => {
+                          const next = await ipc.syncBindPersonal(personalInput.trim());
+                          setPersonalInput("");
+                          apply(next, "Đã gắn repo cá nhân.");
+                          setPersonal(await ipc.syncPersonalSetup());
+                        })
+                      }
+                    >
+                      Gắn
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2" style={{ fontSize: 12 }}>
+                  <code className="truncate" style={{ flex: 1 }}>
+                    {personal.repo.fullName}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-variant="primary"
+                    style={{ height: 24, fontSize: 11.5 }}
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const next = await ipc.syncBindPersonal();
+                        apply(next, "Đã gắn repo cá nhân. Bấm Kéo/Đẩy để đồng bộ.");
+                      })
+                    }
+                  >
+                    Dùng repo cá nhân này
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : null}
 
           <div className="mt-3 flex flex-wrap gap-2">
             <button

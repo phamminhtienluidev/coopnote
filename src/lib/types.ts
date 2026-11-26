@@ -111,6 +111,16 @@ export interface RepoInfo {
   defaultBranch: string;
 }
 
+export interface PersonalRepoSetup {
+  githubConnected: boolean;
+  accountLogin: string | null;
+  accountType: string | null;
+  installUrl: string | null;
+  repo: RepoInfo | null;
+  suggestedName: string;
+  createUrl: string;
+}
+
 export interface RepoSetup {
   role: TeamRole;
   githubConnected: boolean;

@@ -5,6 +5,7 @@ import type {
   AuthState,
   InvitePreview,
   PendingInvite,
+  PersonalRepoSetup,
   RepoInfo,
   RepoSetup,
   TeamDetail,
@@ -29,6 +30,7 @@ import {
   mockAssetSave,
   mockAuthState,
   mockInvitePreview,
+  mockPersonalRepoSetup,
   mockRepoInfo,
   mockRepoSetup,
   mockTeamCreate,
@@ -122,6 +124,16 @@ export const ipc = {
   // --- Sync (M7) ---
   syncBind(teamId: string): Promise<SyncStatus> {
     return isTauri() ? invoke("sync_bind", { teamId }) : Promise.resolve(mockSyncStatus);
+  },
+
+  syncPersonalSetup(): Promise<PersonalRepoSetup> {
+    return isTauri() ? invoke("sync_personal_setup") : Promise.resolve(mockPersonalRepoSetup());
+  },
+
+  syncBindPersonal(fullName?: string): Promise<SyncStatus> {
+    return isTauri()
+      ? invoke("sync_bind_personal", { fullName: fullName ?? null })
+      : Promise.resolve(mockSyncStatus);
   },
 
   syncPull(): Promise<SyncStatus> {

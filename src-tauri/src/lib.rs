@@ -38,6 +38,8 @@ pub fn run() {
             commands::backlinks,
             commands::sync_status,
             commands::sync_bind,
+            commands::sync_personal_setup,
+            commands::sync_bind_personal,
             commands::sync_pull,
             commands::sync_push,
             commands::sync_conflicts,

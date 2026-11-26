@@ -115,6 +115,18 @@ pub struct RepoSetup {
     pub create_url: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalRepoSetup {
+    pub github_connected: bool,
+    pub account_login: Option<String>,
+    pub account_type: Option<String>,
+    pub install_url: Option<String>,
+    pub repo: Option<RepoInfo>,
+    pub suggested_name: String,
+    pub create_url: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct RepoResult {
     repo: RepoInfo,
@@ -346,6 +358,23 @@ impl AuthApi {
     pub fn invite_preview(&self, access: &str, token: &str) -> Result<InvitePreview> {
         let (status, text) = self.get(&format!("/invites/{token}"), Some(access))?;
         parse(status, &text)
+    }
+
+    // --- Repo cá nhân (M6c) ---
+
+    pub fn my_repo_setup(&self, access: &str) -> Result<PersonalRepoSetup> {
+        let (status, text) = self.get("/me/repo/setup", Some(access))?;
+        parse(status, &text)
+    }
+
+    pub fn bind_my_repo(&self, access: &str, full_name: Option<&str>) -> Result<RepoInfo> {
+        let body = match full_name {
+            Some(name) => serde_json::json!({ "fullName": name }),
+            None => serde_json::json!({}),
+        };
+        let (status, text) = self.post("/me/repo", &body, Some(access))?;
+        let parsed: RepoResult = parse(status, &text)?;
+        Ok(parsed.repo)
     }
 
     /// Mint token cho đúng repo (≤1h). Server kiểm membership trước khi cấp.
