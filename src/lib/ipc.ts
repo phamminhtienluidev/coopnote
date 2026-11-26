@@ -139,6 +139,10 @@ export const ipc = {
       : Promise.resolve(mockSyncStatus);
   },
 
+  syncCheck(): Promise<SyncStatus> {
+    return isTauri() ? invoke("sync_check") : Promise.resolve(mockSyncStatus);
+  },
+
   syncPull(): Promise<SyncStatus> {
     return isTauri() ? invoke("sync_pull") : Promise.resolve(mockSyncStatus);
   },

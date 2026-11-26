@@ -48,6 +48,7 @@ pub fn run() {
             commands::sync_personal_setup,
             commands::sync_bind_personal,
             commands::sync_pull,
+            commands::sync_check,
             commands::sync_push,
             commands::sync_conflicts,
             commands::sync_resolve,

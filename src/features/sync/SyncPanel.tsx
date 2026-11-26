@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, GitMerge, Loader2, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, GitMerge, Loader2, RefreshCw, X } from "lucide-react";
 import { ipc } from "@/lib/ipc";
 import { errInfo } from "@/lib/errors";
 import type { PersonalRepoSetup, SyncConflict, SyncStatus } from "@/lib/types";
@@ -136,6 +136,11 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
             {status?.configured
               ? ` · ${status.ahead} chưa đẩy · ${status.behind} chưa kéo`
               : ""}
+            {status?.configured
+              ? status.lastCheckedAt
+                ? ` · kiểm tra lúc ${new Date(status.lastCheckedAt * 1000).toLocaleString()}`
+                : " · chưa kiểm tra bản mới"
+              : ""}
           </p>
 
           {status?.remote ? (
@@ -264,6 +269,26 @@ export function SyncPanel({ open, status, onClose, onChanged }: Props) {
           ) : null}
 
           <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn"
+              style={{ height: 28, fontSize: 12 }}
+              disabled={busy || !status?.configured || status.mergeInProgress}
+              title="Chỉ tải thông tin từ remote, KHÔNG thay đổi file nào"
+              onClick={() =>
+                void run(async () => {
+                  const next = await ipc.syncCheck();
+                  apply(next, next.message);
+                })
+              }
+            >
+              {busy ? (
+                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw size={12} aria-hidden="true" />
+              )}
+              Kiểm tra bản mới
+            </button>
             <button
               type="button"
               className="btn"

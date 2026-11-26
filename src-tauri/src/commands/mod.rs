@@ -33,6 +33,20 @@ pub struct SyncStatus {
     pub conflicts: Vec<coopnote_core::git::remote::ConflictInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub team_id: Option<String>,
+    /// Lần cuối thực sự kiểm tra remote (mtime của .git/FETCH_HEAD), giây epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_checked_at: Option<i64>,
+}
+
+/// Đọc mốc kiểm tra remote gần nhất từ `.git/FETCH_HEAD`.
+fn last_checked_at(repo: &GitRepo) -> Option<i64> {
+    let meta = std::fs::metadata(repo.git_dir().join("FETCH_HEAD")).ok()?;
+    let modified = meta.modified().ok()?;
+    let secs = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    i64::try_from(secs).ok()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -365,6 +379,7 @@ fn unconfigured_status(message: &str) -> SyncStatus {
         merge_in_progress: false,
         conflicts: Vec::new(),
         team_id: None,
+        last_checked_at: None,
     }
 }
 
@@ -423,6 +438,7 @@ fn build_sync_status(root: &Path) -> Result<SyncStatus> {
         merge_in_progress: merging,
         conflicts,
         team_id: config.and_then(|value| value.team_id),
+        last_checked_at: last_checked_at(&repo),
     })
 }
 
@@ -529,6 +545,20 @@ pub fn sync_pull(state: State<'_, AppState>) -> Result<SyncStatus> {
         .ok_or_else(|| AppError::Unsupported("vault chưa gắn team/repo".into()))?;
     let token = maybe_repo_token(&state, &config)?;
     repo.pull(token.as_deref())?;
+    build_sync_status(&root)
+}
+
+/// Chỉ tải ref về để biết có bao nhiêu commit mới. **Không** merge, không đụng file.
+///
+/// Đây là ranh giới sản phẩm: app không tự fetch/pull. Người dùng phải bấm.
+#[tauri::command]
+pub fn sync_check(state: State<'_, AppState>) -> Result<SyncStatus> {
+    let root = vault_root(&state)?;
+    let repo = GitRepo::open(&root)?;
+    let config = read_sync_config(&repo)
+        .ok_or_else(|| AppError::Unsupported("vault chưa gắn team/repo".into()))?;
+    let token = maybe_repo_token(&state, &config)?;
+    repo.check_remote(token.as_deref())?;
     build_sync_status(&root)
 }
 

@@ -241,6 +241,8 @@ export interface SyncStatus {
   mergeInProgress: boolean;
   conflicts: SyncConflict[];
   teamId?: string;
+  /** Lần cuối thực sự kiểm tra remote (giây epoch). Không có = chưa kiểm tra. */
+  lastCheckedAt?: number;
 }
 
 export interface SearchHit {

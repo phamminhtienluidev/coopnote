@@ -145,6 +145,14 @@ impl GitRepo {
             .map_err(git_err)
     }
 
+    /// Chỉ tải ref về, **không** đụng working tree và không merge.
+    ///
+    /// Đây là thao tác duy nhất được phép chạy khi người dùng bấm "Kiểm tra bản mới".
+    /// App **không bao giờ** tự gọi hàm này: không polling, không tự pull khi mở app.
+    pub fn check_remote(&self, token: Option<&str>) -> Result<()> {
+        self.fetch(token)
+    }
+
     /// Fetch rồi: fast-forward nếu có thể, ngược lại merge và trả danh sách xung đột.
     pub fn pull(&self, token: Option<&str>) -> Result<SyncOutcome> {
         self.fetch(token)?;
@@ -499,6 +507,38 @@ mod tests {
 
     fn open(path: &std::path::Path) -> GitRepo {
         GitRepo::open(path).expect("open")
+    }
+
+    /// Bất biến sản phẩm: kiểm tra remote chỉ tải ref, KHÔNG merge, KHÔNG đụng file.
+    /// Nhờ vậy thành viên team không nhận bản mới ngoài ý muốn.
+    #[test]
+    fn check_remote_only_fetches_refs() {
+        let f = fixture();
+        let a = open(&f.a);
+        write(&f.a, "moi.md", "# Mới\n");
+        a.commit_all("them moi").expect("commit").expect("có");
+        a.push(None).expect("push");
+
+        let b = open(&f.b);
+        // Chưa kiểm tra → chưa biết remote có gì.
+        assert_eq!(b.ahead_behind().expect("ahead_behind").1, 0);
+        assert!(!f.b.join("moi.md").exists());
+
+        b.check_remote(None).expect("check");
+
+        // Đã biết mình behind 1...
+        assert_eq!(b.ahead_behind().expect("ahead_behind").1, 1);
+        // ...nhưng file vẫn chưa xuất hiện, working tree vẫn sạch.
+        assert!(
+            !f.b.join("moi.md").exists(),
+            "check_remote không được merge"
+        );
+        assert_eq!(b.status().expect("status").changed, 0);
+
+        // Chỉ khi người dùng pull thì thay đổi mới được áp dụng.
+        let outcome = b.pull(None).expect("pull");
+        assert_eq!(outcome.behind, 1);
+        assert!(f.b.join("moi.md").exists());
     }
 
     #[test]

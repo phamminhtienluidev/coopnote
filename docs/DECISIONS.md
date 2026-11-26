@@ -401,3 +401,30 @@ nếu quên, app chạy local-only và không có team/sync.
 - Chỉ dùng Workers Paid — **không đủ**: trả tiền không sửa được lỗi compile WASM. Muốn dùng
   Workers phải viết lại tầng hash (import `.wasm` tĩnh hoặc chuyển PBKDF2/WebCrypto) — ~1–2 ngày
   và vẫn phải trả phí vì PBKDF2 600k vòng > 10 ms.
+
+---
+
+## ADR-023 · Không tự động nhận thay đổi từ remote
+
+**Trạng thái:** Đã chốt (2026-11-26)
+
+**Quyết định:** App **không polling, không tự fetch, không tự pull/push** — kể cả khi
+người khác vừa push hay khi mở app. Mọi thao tác mạng với Git chỉ xảy ra khi người dùng bấm:
+
+| Nút | Lệnh | Làm gì |
+|---|---|---|
+| **Kiểm tra bản mới** | `sync_check` | chỉ `fetch` ref; **không** đụng working tree, không merge |
+| **Kéo từ remote** | `sync_pull` | fetch + fast-forward/merge (có xử lý xung đột) |
+| **Đẩy lên remote** | `sync_push` | commit phần đang có rồi push |
+
+Auto-commit 20 giây là **local** (`git commit`), không gửi gì lên mạng.
+
+**Lý do:** file của người dùng không được đổi ngoài ý muốn; tránh merge giữa lúc đang viết
+và tránh xung đột xuất hiện không báo trước.
+
+**Hệ quả:**
+- Số "chưa kéo" chỉ đúng **sau khi bấm Kiểm tra** (tracking ref là dữ liệu cũ). UI hiện
+  "chưa kiểm tra bản mới" hoặc "kiểm tra lúc …" lấy từ mtime `.git/FETCH_HEAD`.
+- Có test `check_remote_only_fetches_refs`: fetch xong `behind = 1` nhưng file **chưa** xuất hiện,
+  working tree sạch; chỉ `pull` mới áp dụng.
+- Không thêm polling/auto-sync về sau mà không sửa ADR này.
