@@ -14,6 +14,7 @@ import type {
   TeamRole,
   TeamSummary,
   Backlink,
+  DeleteResult,
   CommitInfo,
   GitStatus,
   IndexStatus,
@@ -104,6 +105,13 @@ export const ipc = {
     return isTauri()
       ? invoke("note_rename", { path, title })
       : Promise.resolve({ ...mockCreateNote(title), path });
+  },
+
+  /** Xoá note khỏi đĩa (kèm note con trong thư mục cùng tên). */
+  noteDelete(path: string): Promise<DeleteResult> {
+    return isTauri()
+      ? invoke("note_delete", { path })
+      : Promise.resolve({ path, removedChildren: 0 });
   },
 
   noteSave(path: string, note: NoteUpdate): Promise<SaveResult> {

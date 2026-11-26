@@ -221,6 +221,11 @@ export interface SaveResult {
   hash: string;
 }
 
+export interface DeleteResult {
+  path: string;
+  removedChildren: number;
+}
+
 export type SyncState = "local" | "syncing" | "synced" | "incoming" | "error" | "conflict";
 
 export interface SyncConflict {

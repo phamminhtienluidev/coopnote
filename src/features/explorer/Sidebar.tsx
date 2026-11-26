@@ -15,6 +15,8 @@ interface SidebarProps {
   onCreateChild: (path: string) => void;
   /** Đổi tên (file + H1 + thư mục con). */
   onRename: (path: string, title: string) => void;
+  /** Xoá note; `childCount` để cảnh báo số note con sẽ mất theo. */
+  onDelete: (path: string, name: string, childCount: number) => void;
 }
 
 function countNotes(nodes: TreeNode[]): number {
@@ -34,9 +36,16 @@ export function Sidebar({
   onCreateNote,
   onCreateChild,
   onRename,
+  onDelete,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [menu, setMenu] = useState<{ x: number; y: number; path: string; name: string } | null>(
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    path: string;
+    name: string;
+    childCount: number;
+  } | null>(
     null,
   );
 
@@ -106,7 +115,13 @@ export function Sidebar({
             aria-current={active ? "true" : undefined}
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenu({ x: e.clientX, y: e.clientY, path: node.path, name: node.name });
+              setMenu({
+                x: e.clientX,
+                y: e.clientY,
+                path: node.path,
+                name: node.name,
+                childCount: countNotes(kids),
+              });
             }}
           >
             {hasKids ? (
@@ -250,6 +265,20 @@ export function Sidebar({
             }}
           >
             Tạo ghi chú con
+          </button>
+          <div
+            style={{ height: 1, margin: "4px 6px", background: "var(--border)" }}
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            className="row w-full menu-danger"
+            onClick={() => {
+              onDelete(menu.path, menu.name, menu.childCount);
+              setMenu(null);
+            }}
+          >
+            Xoá ghi chú
           </button>
         </div>
       ) : null}

@@ -10,7 +10,7 @@ use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::{
-    fs as vault_fs, tree_from_paths, NoteDoc, SaveResult, TreeNode, Vault, VaultInfo,
+    fs as vault_fs, tree_from_paths, DeleteResult, NoteDoc, SaveResult, TreeNode, Vault, VaultInfo,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -248,8 +248,9 @@ pub fn note_read(state: State<'_, AppState>, path: String) -> Result<NoteDoc> {
     with_vault(&state, |v| v.read(&path))
 }
 
-/// Lưu note: ghép frontmatter thô + body, chuẩn hoá markdown, ghi atomic.
 /// Tạo ghi chú mới (tiêu đề mặc định "Ghi chú mới"), trả về nội dung để mở luôn.
+///
+/// `parent` có thể là note (`A.md` → tạo trong `A/`) hoặc thư mục có sẵn.
 #[tauri::command]
 pub fn note_create(
     state: State<'_, AppState>,
@@ -292,6 +293,29 @@ pub fn note_rename(state: State<'_, AppState>, path: String, title: String) -> R
     Ok(doc)
 }
 
+/// Xoá note khỏi đĩa (kèm note con trong thư mục cùng tên).
+///
+/// Không thể hoàn tác trong app; Git (nếu đã commit) là lưới an toàn duy nhất.
+#[tauri::command]
+pub fn note_delete(state: State<'_, AppState>, path: String) -> Result<DeleteResult> {
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+
+    let result = vault.delete_note(&path)?;
+
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            // File biến mất → sync xoá row + rebuild links/backlinks.
+            let _ = index.sync(vault);
+        }
+    }
+    Ok(result)
+}
+
+/// Lưu note: ghép frontmatter thô + body, chuẩn hoá markdown, ghi atomic.
 #[tauri::command]
 pub fn note_save(state: State<'_, AppState>, path: String, note: NoteUpdate) -> Result<SaveResult> {
     with_vault(&state, |v| {

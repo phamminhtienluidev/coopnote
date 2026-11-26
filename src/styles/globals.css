@@ -257,6 +257,24 @@
   border-color: color-mix(in oklab, var(--border) 60%, var(--muted-fg));
 }
 
+/* Hành động phá huỷ (xoá ghi chú) */
+.btn[data-variant="danger"] {
+  background: var(--destructive);
+  color: #fff;
+  font-weight: 500;
+}
+.btn[data-variant="danger"]:hover {
+  background: color-mix(in oklab, var(--destructive) 88%, black);
+}
+
+/* Mục nguy hiểm trong menu ngữ cảnh */
+.menu-danger {
+  color: var(--destructive);
+}
+.menu-danger:hover {
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+}
+
 .btn[data-size="icon"] {
   width: 32px;
   padding: 0;

@@ -45,6 +45,15 @@ pub struct SaveResult {
     pub hash: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteResult {
+    /// Đường dẫn tương đối của note đã xoá.
+    pub path: String,
+    /// Số note con bị xoá kèm (nằm trong thư mục cùng tên với note).
+    pub removed_children: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeKind {
@@ -293,6 +302,61 @@ impl Vault {
         }
 
         self.read(&new_rel)
+    }
+
+    /// Xoá note khỏi đĩa. Nếu có thư mục con cùng tên (Notion-style) thì xoá
+    /// luôn toàn bộ note con trong đó.
+    ///
+    /// Trả về số note con đã xoá kèm để UI báo lại cho người dùng.
+    pub fn delete_note(&self, rel: &str) -> Result<DeleteResult> {
+        let rel = rel.trim().trim_start_matches('/');
+        if rel.is_empty() {
+            return Err(AppError::InvalidInput("đường dẫn rỗng".into()));
+        }
+        let lower = rel.to_lowercase();
+        if !lower.ends_with(".md") {
+            return Err(AppError::InvalidInput(
+                "chỉ xoá được file .md trong vault".into(),
+            ));
+        }
+
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        if !abs.is_file() {
+            return Err(AppError::NotFound(rel.to_string()));
+        }
+
+        // `A.md` → thư mục con `A/` nằm cạnh nó.
+        let (parent, file) = match rel.rsplit_once('/') {
+            Some((p, n)) => (p.to_string(), n.to_string()),
+            None => (String::new(), rel.to_string()),
+        };
+        let stem = file
+            .strip_suffix(".md")
+            .or_else(|| file.strip_suffix(".MD"))
+            .unwrap_or(&file)
+            .to_string();
+        let base = if parent.is_empty() {
+            self.root().to_path_buf()
+        } else {
+            fs::resolve_in_root(&self.root, &parent)?
+        };
+        let child_dir = base.join(&stem);
+
+        let removed_children = if child_dir.is_dir() {
+            fs::list_markdown(&child_dir)?.len()
+        } else {
+            0
+        };
+
+        std::fs::remove_file(&abs)?;
+        if child_dir.is_dir() {
+            std::fs::remove_dir_all(&child_dir)?;
+        }
+
+        Ok(DeleteResult {
+            path: rel.to_string(),
+            removed_children,
+        })
     }
 
     /// Đọc note để index: bỏ toàn bộ bước comrak → nhanh hơn nhiều khi quét 10k file.
@@ -846,5 +910,42 @@ mod create_note_tests {
             "thư mục con phải đổi theo"
         );
         assert!(!dir.path().join("cha").exists());
+    }
+
+    #[test]
+    fn delete_note_removes_children_and_keeps_siblings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+
+        let parent = vault.create_note("Cha", None).expect("tạo cha");
+        vault
+            .create_note("Con 1", Some(&parent.path))
+            .expect("tạo con 1");
+        vault
+            .create_note("Con 2", Some(&parent.path))
+            .expect("tạo con 2");
+        let sibling = vault.create_note("Anh em", None).expect("tạo sibling");
+
+        let result = vault.delete_note(&parent.path).expect("xoá");
+        assert_eq!(result.removed_children, 2);
+        assert!(!dir.path().join("cha.md").exists());
+        assert!(!dir.path().join("cha").exists(), "thư mục con phải bị xoá");
+        assert!(
+            dir.path().join(&sibling.path).exists(),
+            "không đụng note khác"
+        );
+
+        assert!(matches!(
+            vault.delete_note("cha.md"),
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            vault.delete_note("../../etc/passwd.md"),
+            Err(AppError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            vault.delete_note("anh-em.txt"),
+            Err(AppError::InvalidInput(_))
+        ));
     }
 }

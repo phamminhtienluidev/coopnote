@@ -78,6 +78,12 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Đang đổi tên note nào (modal nhỏ). */
   const [renameTarget, setRenameTarget] = useState<{ path: string; title: string } | null>(null);
+  /** Đang xác nhận xoá note nào (xoá thẳng khỏi đĩa, kèm note con). */
+  const [deleteTarget, setDeleteTarget] = useState<{
+    path: string;
+    name: string;
+    childCount: number;
+  } | null>(null);
 
   /** Thông báo ngắn "bản mới từ <ai>" khi server báo có push. */
   const [pushNotice, setPushNotice] = useState<string | null>(null);
@@ -502,6 +508,38 @@ export function App() {
     }
   }, [renameTarget, refreshTree]);
 
+  /** Xoá note khỏi đĩa (kèm note con). Nếu đang mở chính nó thì đóng editor. */
+  const submitDelete = useCallback(async () => {
+    const target = deleteTarget;
+    if (!target) return;
+    try {
+      await ipc.noteDelete(target.path);
+      setDeleteTarget(null);
+
+      const folder = target.path.replace(/\.md$/i, "");
+      const wasOpen =
+        activePath === target.path ||
+        (activePath !== null && activePath.startsWith(folder + "/"));
+      if (wasOpen) {
+        setDoc(null);
+        setActivePath(null);
+        baseHash.current = null;
+        dirty.current = false;
+        pending.current = null;
+        conflictRef.current = false;
+        setSaveState("idle");
+        setSaveError(null);
+        setLoadError(null);
+      }
+
+      await refreshTree();
+      setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+      setDeleteTarget(null);
+    }
+  }, [deleteTarget, activePath, refreshTree]);
+
   const openNote = useCallback(
     (path: string) => {
       if (path === activePath) return;
@@ -752,65 +790,6 @@ export function App() {
           onChanged={setAuth}
           onOpenSettings={() => setSettingsOpen(true)}
         />
-        {renameTarget ? (
-        <div
-          className="palette-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setRenameTarget(null);
-          }}
-        >
-          <div
-            className="palette"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Đổi tên ghi chú"
-            style={{ width: 420, padding: 12 }}
-          >
-            <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Đổi tên ghi chú</h2>
-            <input
-              autoFocus
-              value={renameTarget.title}
-              onChange={(e) => setRenameTarget({ ...renameTarget, title: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void submitRename();
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setRenameTarget(null);
-                }
-              }}
-              style={{
-                width: "100%",
-                height: 32,
-                padding: "0 10px",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--r-sm)",
-                background: "var(--bg)",
-                color: "var(--fg)",
-                fontSize: 12.5,
-              }}
-            />
-            <p className="mt-2" style={{ fontSize: 11, color: "var(--muted-fg)" }}>
-              Đổi tên file, thư mục con cùng tên (nếu có) và dòng tiêu đề H1.
-            </p>
-            <div className="mt-3 flex justify-end gap-2">
-              <button type="button" className="btn" onClick={() => setRenameTarget(null)}>
-                Huỷ
-              </button>
-              <button
-                type="button"
-                className="btn"
-                data-variant="primary"
-                onClick={() => void submitRename()}
-              >
-                Đổi tên
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
       <SettingsPanel
           open={settingsOpen}
           settings={settings}
@@ -837,6 +816,7 @@ export function App() {
           onCreateNote={() => void createNote()}
           onCreateChild={(path) => void createNote(path)}
           onRename={(path, title) => setRenameTarget({ path, title })}
+          onDelete={(path, name, childCount) => setDeleteTarget({ path, name, childCount })}
         />
 
         <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
@@ -1062,6 +1042,47 @@ export function App() {
           </div>
         </div>
       ) : null}
+
+      {deleteTarget ? (
+        <div
+          className="palette-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDeleteTarget(null);
+          }}
+        >
+          <div
+            className="palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Xoá ghi chú"
+            style={{ width: 440, padding: 14 }}
+          >
+            <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+              Xoá "{deleteTarget.name}"?
+            </h2>
+            <p style={{ fontSize: 12, color: "var(--muted-fg)", lineHeight: 1.6 }}>
+              File sẽ bị xoá khỏi đĩa. Không thể hoàn tác trong app
+              {deleteTarget.childCount > 0
+                ? ", và " + deleteTarget.childCount + " ghi chú con bên trong cũng bị xoá theo."
+                : "."}
+            </p>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" className="btn" onClick={() => setDeleteTarget(null)}>
+                Huỷ
+              </button>
+              <button
+                type="button"
+                className="btn"
+                data-variant="danger"
+                onClick={() => void submitDelete()}
+              >
+                Xoá
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <SettingsPanel
         open={settingsOpen}
         settings={settings}
