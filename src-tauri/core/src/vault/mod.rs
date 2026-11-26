@@ -449,7 +449,6 @@ impl Vault {
 
         let abs = fs::resolve_in_root(&self.root, rel)?;
         let raw = std::fs::read_to_string(&abs)?;
-        let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
 
         let lines: Vec<String> = raw.split_inclusive('\n').map(str::to_string).collect();
         let fm_open = lines
