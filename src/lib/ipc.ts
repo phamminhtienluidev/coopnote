@@ -357,6 +357,11 @@ export const ipc = {
       : Promise.resolve({ publicId, displayName: "Người dùng demo" });
   },
 
+  /** Đồng bộ index (thêm/sửa/xoá) — cần sau khi ghi file bằng tay để links cập nhật. */
+  async indexSync(): Promise<void> {
+    if (isTauri()) await invoke("index_sync");
+  },
+
   indexStatus(): Promise<IndexStatus> {
     return isTauri() ? invoke("index_status") : Promise.resolve(mockIndexStatus);
   },

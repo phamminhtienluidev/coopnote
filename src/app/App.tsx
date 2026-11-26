@@ -86,6 +86,10 @@ export function App() {
     childCount: number;
   } | null>(null);
 
+  /** Đang chọn note để chèn [[liên kết]] vào note nào. */
+  const [linkTarget, setLinkTarget] = useState<{ path: string; name: string } | null>(null);
+  const [linkQuery, setLinkQuery] = useState("");
+
   /** Thông báo ngắn "bản mới từ <ai>" khi server báo có push. */
   const [pushNotice, setPushNotice] = useState<string | null>(null);
   const pushNoticeTimer = useRef<number | undefined>(undefined);
@@ -541,6 +545,81 @@ export function App() {
     }
   }, [deleteTarget, activePath, refreshTree]);
 
+  /** Danh sách phẳng mọi note trong vault — dùng cho hộp chọn liên kết. */
+  const noteOptions = useMemo(() => {
+    const out: Array<{ path: string; title: string }> = [];
+    const walk = (nodes: TreeNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === "note") out.push({ path: node.path, title: node.name });
+        if (node.children) walk(node.children);
+      }
+    };
+    walk(tree);
+    return out;
+  }, [tree]);
+
+  const linkCandidates = useMemo(() => {
+    if (!linkTarget) return [];
+    const q = linkQuery.trim().toLowerCase();
+    return noteOptions
+      .filter((n) => n.path !== linkTarget.path)
+      .filter(
+        (n) =>
+          !q ||
+          n.title.toLowerCase().includes(q) ||
+          n.path.toLowerCase().includes(q),
+      )
+      .slice(0, 60);
+  }, [noteOptions, linkTarget, linkQuery]);
+
+  /**
+   * Chèn `[[Tiêu đề]]` vào **cuối** note đích (không đụng phần đang gõ: flush trước),
+   * đồng bộ index rồi mở note đó để thấy kết quả.
+   */
+  const insertLink = useCallback(
+    async (target: { path: string; name: string }, to: { path: string; title: string }) => {
+      try {
+        await flush();
+        const fresh = await ipc.noteRead(target.path);
+        if (!fresh) throw new Error("không đọc được ghi chú đích");
+
+        const ref = `[[${to.title}]]`;
+        const already = fresh.body.includes(ref);
+        if (!already) {
+          const head = fresh.body.replace(/\s+$/, "");
+          const body = head.length > 0 ? `${head}\n\n${ref}\n` : `${ref}\n`;
+          await ipc.noteSave(target.path, {
+            frontmatter: fresh.frontmatter ?? null,
+            body,
+            baseHash: fresh.hash,
+          });
+        }
+
+        setLinkTarget(null);
+        setLinkQuery("");
+        await ipc.indexSync();
+
+        if (target.path === activePath) {
+          const re = await ipc.noteRead(target.path);
+          setDoc(re);
+          baseHash.current = re?.hash ?? null;
+          dirty.current = false;
+          pending.current = null;
+          setSaveState("idle");
+          setDataVersion((v) => v + 1);
+        } else {
+          setActivePath(target.path);
+        }
+        await refreshTree();
+        setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+      } catch (err) {
+        setSaveError(errInfo(err).message);
+        setLinkTarget(null);
+      }
+    },
+    [flush, activePath, refreshTree],
+  );
+
   const openNote = useCallback(
     (path: string) => {
       if (path === activePath) return;
@@ -818,6 +897,7 @@ export function App() {
           onCreateChild={(path) => void createNote(path)}
           onRename={(path, title) => setRenameTarget({ path, title })}
           onDelete={(path, name, childCount) => setDeleteTarget({ path, name, childCount })}
+          onInsertLink={(path, name) => setLinkTarget({ path, name })}
         />
 
         <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
@@ -1050,6 +1130,94 @@ export function App() {
               >
                 Đổi tên
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {linkTarget ? (
+        <div
+          className="palette-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setLinkTarget(null);
+          }}
+        >
+          <div
+            className="palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chèn liên kết"
+            style={{ width: 520, padding: 12 }}
+          >
+            <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+              Chèn liên kết vào "{linkTarget.name}"
+            </h2>
+            <p style={{ fontSize: 11, color: "var(--muted-fg)", marginBottom: 8 }}>
+              Sẽ thêm <code>[[Tên note]]</code> vào cuối ghi chú, rồi mở ghi chú đó.
+            </p>
+            <input
+              autoFocus
+              value={linkQuery}
+              placeholder="Tìm ghi chú để liên kết…"
+              onChange={(e) => setLinkQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setLinkTarget(null);
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const first = linkCandidates[0];
+                  if (first) void insertLink(linkTarget, first);
+                }
+              }}
+              style={{
+                width: "100%",
+                height: 32,
+                padding: "0 10px",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-sm)",
+                background: "var(--bg)",
+                color: "var(--fg)",
+                fontSize: 12.5,
+              }}
+            />
+            <div
+              style={{
+                marginTop: 8,
+                maxHeight: 280,
+                overflowY: "auto",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-sm)",
+                padding: 4,
+              }}
+            >
+              {linkCandidates.length === 0 ? (
+                <div className="row" style={{ cursor: "default", height: "auto", padding: "8px" }}>
+                  <span style={{ fontSize: 12, color: "var(--muted-fg)" }}>
+                    Không có ghi chú nào khớp.
+                  </span>
+                </div>
+              ) : (
+                linkCandidates.map((note) => (
+                  <button
+                    key={note.path}
+                    type="button"
+                    className="row w-full"
+                    style={{ height: 30 }}
+                    onClick={() => void insertLink(linkTarget, note)}
+                  >
+                    <FileText size={13} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{note.title}</span>
+                    <span
+                      className="truncate"
+                      style={{ marginLeft: "auto", fontSize: 10, color: "var(--muted-fg)" }}
+                    >
+                      {note.path}
+                    </span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
         </div>

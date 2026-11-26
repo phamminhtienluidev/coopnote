@@ -17,6 +17,8 @@ interface SidebarProps {
   onRename: (path: string, title: string) => void;
   /** Xoá note; `childCount` để cảnh báo số note con sẽ mất theo. */
   onDelete: (path: string, name: string, childCount: number) => void;
+  /** Mở hộp chọn để chèn [[liên kết]] vào note này. */
+  onInsertLink: (path: string, name: string) => void;
 }
 
 function countNotes(nodes: TreeNode[]): number {
@@ -37,6 +39,7 @@ export function Sidebar({
   onCreateChild,
   onRename,
   onDelete,
+  onInsertLink,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [menu, setMenu] = useState<{
@@ -267,6 +270,16 @@ export function Sidebar({
             }}
           >
             Tạo ghi chú con
+          </button>
+          <button
+            type="button"
+            className="row w-full"
+            onClick={() => {
+              onInsertLink(menu.path, menu.name);
+              setMenu(null);
+            }}
+          >
+            Chèn liên kết…
           </button>
           <div
             style={{ height: 1, margin: "4px 6px", background: "var(--border)" }}
