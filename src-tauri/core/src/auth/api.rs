@@ -89,8 +89,6 @@ struct TeamsResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MyInvite {
     pub id: String,
     pub team_id: String,
