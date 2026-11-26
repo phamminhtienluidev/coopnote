@@ -200,6 +200,13 @@ export interface Backlink {
   title: string;
 }
 
+/** Một `[[...]]` ghi trong note; `path = null` → link gãy (chưa có note). */
+export interface OutLink {
+  raw: string;
+  path: string | null;
+  title: string | null;
+}
+
 export interface IndexStatus {
   notes: number;
   dbPath: string;

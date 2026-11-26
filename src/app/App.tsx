@@ -8,6 +8,7 @@ import { CommandPalette, type Command } from "@/features/palette/CommandPalette"
 import { StatusBar } from "@/features/sync/StatusBar";
 import { TableView } from "@/features/table/TableView";
 import { KanbanView } from "@/features/kanban/KanbanView";
+import { LinkTree } from "@/features/links/LinkTree";
 import { HistoryPanel } from "@/features/git/HistoryPanel";
 import { AuthGate } from "@/features/auth/AuthGate";
 import { TeamPanel } from "@/features/team/TeamPanel";
@@ -925,6 +926,17 @@ export function App() {
                 setView("doc");
               }}
             />
+          ) : view === "links" ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <LinkTree
+                rootPath={activePath}
+                rootTitle={doc?.title ?? activePath?.split("/").pop()?.replace(/\.md$/i, "") ?? ""}
+                onOpen={(path) => {
+                  openNote(path);
+                  setView("doc");
+                }}
+              />
+            </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <DocView

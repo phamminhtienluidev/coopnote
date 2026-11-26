@@ -1,6 +1,6 @@
-import { Columns3, FileText, Moon, PanelLeft, Settings as SettingsIcon, Sun, Table2 } from "lucide-react";
+import { Columns3, FileText, Moon, Network, PanelLeft, Settings as SettingsIcon, Sun, Table2 } from "lucide-react";
 
-export type ViewKind = "doc" | "table" | "kanban";
+export type ViewKind = "doc" | "table" | "kanban" | "links";
 
 interface Props {
   path: string | null;
@@ -16,6 +16,7 @@ const VIEWS: Array<{ id: ViewKind; label: string; icon: typeof FileText }> = [
   { id: "doc", label: "Tài liệu", icon: FileText },
   { id: "table", label: "Bảng", icon: Table2 },
   { id: "kanban", label: "Kanban", icon: Columns3 },
+  { id: "links", label: "Liên kết", icon: Network },
 ];
 
 export function TopBar({

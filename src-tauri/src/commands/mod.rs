@@ -6,7 +6,7 @@ use coopnote_core::auth::api::{
 };
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
-use coopnote_core::index::{Backlink, Index, Page, SearchHitRow, SyncStats};
+use coopnote_core::index::{Backlink, Index, OutLink, Page, SearchHitRow, SyncStats};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::{
@@ -402,6 +402,20 @@ pub fn backlinks(state: State<'_, AppState>, path: String) -> Result<Vec<Backlin
         .note_meta(&path)?
         .ok_or_else(|| AppError::NotFound(path.clone()))?;
     index.backlinks(&meta.id)
+}
+
+/// Các note mà note này trỏ tới bằng `[[...]]` (kèm link gãy).
+#[tauri::command]
+pub fn note_links(state: State<'_, AppState>, path: String) -> Result<Vec<OutLink>> {
+    let guard = state
+        .index
+        .lock()
+        .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
+    let index = guard.as_ref().ok_or(AppError::NoVault)?;
+    let meta = index
+        .note_meta(&path)?
+        .ok_or_else(|| AppError::NotFound(path.clone()))?;
+    index.outgoing(&meta.id)
 }
 
 // ---------------------------------------------------------------------------

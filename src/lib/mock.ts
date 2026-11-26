@@ -11,6 +11,7 @@ import type {
   TeamSummary,
   AuthState,
   Backlink,
+  OutLink,
   CommitInfo,
   GitStatus,
   IndexStatus, NoteDoc, NoteUpdate, SaveResult, SearchHit, SyncConflict, SyncStatus, TablePage, TreeNode } from "./types";
@@ -249,6 +250,22 @@ export function mockFileAt(path: string, commit: string): string {
   const doc = Object.values(rawDocs).find((d) => d.path === path);
   const base = doc?.body ?? "";
   return `<!-- bản ${commit} -->\n\n${base}`;
+}
+
+export function mockNoteLinks(path: string): OutLink[] {
+  const doc = Object.values(rawDocs).find((d) => d.path === path);
+  if (!doc) return [];
+  const out: OutLink[] = [];
+  const re = /\[\[([^\]]+)\]\]/g;
+  for (const m of doc.body.matchAll(re)) {
+    const raw = m[1]?.trim() ?? "";
+    if (!raw || out.some((o) => o.raw === raw)) continue;
+    const target = Object.values(rawDocs).find(
+      (d) => d.title.toLowerCase() === raw.toLowerCase() || d.path.toLowerCase() === raw.toLowerCase(),
+    );
+    out.push(target ? { raw, path: target.path, title: target.title } : { raw, path: null, title: null });
+  }
+  return out;
 }
 
 export function mockBacklinks(path: string): Backlink[] {

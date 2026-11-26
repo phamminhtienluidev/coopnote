@@ -14,6 +14,7 @@ import type {
   TeamRole,
   TeamSummary,
   Backlink,
+  OutLink,
   DeleteResult,
   CommitInfo,
   GitStatus,
@@ -43,6 +44,7 @@ import {
   mockTeams,
   mockAuthDevices,
   mockBacklinks,
+  mockNoteLinks,
   mockCommit,
   mockGitStatus,
   mockFileHistory,
@@ -142,6 +144,10 @@ export const ipc = {
   },
 
   /** Note đang trỏ tới note này qua [[...]]. */
+  noteLinks(path: string): Promise<OutLink[]> {
+    return isTauri() ? invoke("note_links", { path }) : Promise.resolve(mockNoteLinks(path));
+  },
+
   backlinks(path: string): Promise<Backlink[]> {
     return isTauri() ? invoke("backlinks", { path }) : Promise.resolve(mockBacklinks(path));
   },

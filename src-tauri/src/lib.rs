@@ -46,6 +46,7 @@ pub fn run() {
             commands::table_page,
             commands::search,
             commands::backlinks,
+            commands::note_links,
             commands::sync_status,
             commands::sync_bind,
             commands::sync_personal_setup,

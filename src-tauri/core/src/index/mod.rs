@@ -88,6 +88,17 @@ pub struct Backlink {
     pub title: String,
 }
 
+/// Một link `[[...]]` ghi trong note, đã thử resolve sang note đích.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutLink {
+    /// Chuỗi người dùng viết trong `[[...]]`.
+    pub raw: String,
+    /// `None` → chưa có note nào khớp (link gãy).
+    pub path: Option<String>,
+    pub title: Option<String>,
+}
+
 /// Tách `[[Tên note]]` khỏi body. Không dùng regex để core giữ ít dependency.
 fn extract_wiki_links(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -748,6 +759,35 @@ impl Index {
             .map_err(db_err)
     }
 
+    /// Các link `[[...]]` ghi trong note này, kèm note đích nếu resolve được.
+    ///
+    /// Link gãy vẫn được trả về (`path = None`) để UI vẽ nhánh "chưa có note".
+    pub fn outgoing(&self, note_id: &str) -> Result<Vec<OutLink>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT l.dst_raw, n.path, n.title
+                   FROM links l
+                   LEFT JOIN notes n ON n.id = l.dst_id
+                  WHERE l.src_id = ?1
+                  ORDER BY l.dst_raw COLLATE NOCASE",
+            )
+            .map_err(db_err)?;
+
+        let rows = stmt
+            .query_map(params![note_id], |row| {
+                Ok(OutLink {
+                    raw: row.get(0)?,
+                    path: row.get(1)?,
+                    title: row.get(2)?,
+                })
+            })
+            .map_err(db_err)?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db_err)
+    }
+
     /// Link trỏ tới note chưa tồn tại (để UI gợi ý tạo file).
     pub fn orphan_links(&self) -> Result<Vec<String>> {
         let mut stmt = self
@@ -924,6 +964,31 @@ mod tests {
         let links = index.backlinks(&b.id).expect("backlinks");
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].title, "Ghi chú A");
+    }
+
+    #[test]
+    fn outgoing_links_include_resolved_and_broken() {
+        let (_dir, vault) = vault_with(&[
+            (
+                "a.md",
+                "---\ntitle: Ghi chú A\n---\n\n[[Ghi chú B]] và [[Chưa có]].\n",
+            ),
+            ("b.md", "---\ntitle: Ghi chú B\n---\n\nĐích.\n"),
+        ]);
+        let mut index = Index::open_in_memory().expect("open");
+        index.rebuild(&vault).expect("rebuild");
+
+        let a = index.note_meta("a.md").expect("q").expect("có A");
+        let links = index.outgoing(&a.id).expect("outgoing");
+        assert_eq!(links.len(), 2, "link gãy vẫn phải trả về");
+
+        let resolved = links.iter().find(|l| l.raw == "Ghi chú B").expect("B");
+        assert_eq!(resolved.path.as_deref(), Some("b.md"));
+        assert_eq!(resolved.title.as_deref(), Some("Ghi chú B"));
+
+        let broken = links.iter().find(|l| l.raw == "Chưa có").expect("gãy");
+        assert!(broken.path.is_none());
+        assert!(broken.title.is_none());
     }
 
     #[test]
