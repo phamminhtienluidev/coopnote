@@ -76,6 +76,10 @@ export function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Thông báo ngắn "bản mới từ <ai>" khi server báo có push. */
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
+  const pushNoticeTimer = useRef<number | undefined>(undefined);
+
   /** Gợi ý "mở trên máy khác" chỉ hiện 1 lần, người dùng bấm Để sau là thôi. */
   const [deviceHintHidden, setDeviceHintHidden] = useState(
     () => localStorage.getItem(DEVICE_HINT_KEY) === "1",
@@ -278,21 +282,48 @@ export function App() {
   }, [auth?.signedIn]);
 
   /** Server báo có người push → kéo đúng một lần, cùng điều kiện an toàn. */
-  const handleRemotePush = useCallback(async () => {
-    if (conflictRef.current || dirty.current || saveStateRef.current === "saving") return;
-    try {
-      const pulled = await ipc.syncPull();
-      setSync(pulled);
-      if (pulled.state === "conflict") {
-        setSyncOpen(true);
+  const handleRemotePush = useCallback(
+    async (raw: string) => {
+      let who = "đồng đội";
+      let machine = "";
+      try {
+        const payload = JSON.parse(raw) as {
+          account?: { id?: string; name?: string | null } | null;
+          machineId?: string | null;
+        };
+        who = payload.account?.name ?? payload.account?.id ?? who;
+        if (payload.machineId) machine = ` (máy ${payload.machineId})`;
+      } catch {
+        // Payload lạ: vẫn kéo, chỉ không hiện tên.
+      }
+
+      const notice = (text: string) => {
+        setPushNotice(text);
+        window.clearTimeout(pushNoticeTimer.current);
+        pushNoticeTimer.current = window.setTimeout(() => setPushNotice(null), 8000);
+      };
+
+      if (conflictRef.current || dirty.current || saveStateRef.current === "saving") {
+        // Đang bận: không kéo để khỏi mất chữ; người dùng thấy khi mở panel.
         return;
       }
-      setDataVersion((v) => v + 1);
-      void refreshGit();
-    } catch {
-      // Mất mạng: bỏ qua; lần push sau server sẽ báo lại.
-    }
-  }, [refreshGit]);
+      try {
+        const pulled = await ipc.syncPull();
+        setSync(pulled);
+        if (pulled.state === "conflict") {
+          setSyncOpen(true);
+          notice(`Bản mới từ ${who}${machine} nhưng có xung đột — cần bạn chọn cách xử lý.`);
+          return;
+        }
+        setDataVersion((v) => v + 1);
+        void refreshGit();
+        notice(`Đã nhận bản mới từ ${who}${machine}.`);
+      } catch {
+        // Mất mạng: bỏ qua; lần push sau server sẽ báo lại.
+      }
+    },
+    [refreshGit],
+  );
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -301,8 +332,8 @@ export function App() {
     void (async () => {
       try {
         const { listen } = await import("@tauri-apps/api/event");
-        const off = await listen<string>("coopnote://remote-push", () => {
-          void handleRemotePush();
+        const off = await listen<string>("coopnote://remote-push", (event) => {
+          void handleRemotePush(event.payload);
         });
         if (disposed) off();
         else unlisten = off;
@@ -698,7 +729,19 @@ export function App() {
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
             onOpenSettings={() => setSettingsOpen(true)}
           />
-          {showDeviceHint ? (
+          {pushNotice ? (
+            <div className="callout" role="status" style={{ margin: "12px 16px 0" }}>
+              <span style={{ flex: 1 }}>{pushNotice}</span>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 24, fontSize: 11.5 }}
+                onClick={() => setPushNotice(null)}
+              >
+                Đóng
+              </button>
+            </div>
+          ) : null}          {showDeviceHint ? (
             <div className="callout" role="status" style={{ margin: "12px 16px 0" }}>
               <span style={{ flex: 1 }}>
                 Muốn mở ghi chú này trên máy khác? Gắn một repo riêng tư — ghi chú vẫn nằm trên

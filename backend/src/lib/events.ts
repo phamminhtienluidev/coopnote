@@ -14,6 +14,8 @@ export interface PushEvent {
   repo: string;
   /** ID máy đã push (đọc từ trailer commit); null nếu không có. */
   machineId: string | null;
+  /** Tài khoản đã push (tra từ trailer + DB); null nếu không xác định. */
+  account: { id: string; name: string | null } | null;
   at: number;
 }
 
@@ -56,6 +58,13 @@ export function subscriberCount(): number {
 /** Chỉ dùng trong test. */
 export function resetSubscribers(): void {
   subscribers.clear();
+}
+
+/** Đọc `Coopnote-Account: <public_id>` trong commit message. */
+export function parseAccountId(message: string | null | undefined): string | null {
+  if (!message) return null;
+  const match = /Coopnote-Account:\s*([2-9a-z]{4,32})/i.exec(message);
+  return match?.[1]?.toLowerCase() ?? null;
 }
 
 /**

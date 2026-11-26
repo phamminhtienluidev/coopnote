@@ -443,7 +443,8 @@ nên không phải thêm hạ tầng.
 **Còn lại (bắt buộc để chạy thật):**
 1. GitHub App → **Permissions & events** → bật event **`push`** (có thể phải chấp nhận lại installation).
 2. Deploy backend có **HTTPS công khai** để GitHub gọi webhook.
-3. ✅ Client sinh `machine_id` (8 ký tự, lưu trong settings.json) và gắn trailer
-   `Coopnote-Machine: <id>` vào mọi commit → server đọc được máy nào vừa push.
+3. ✅ Client gắn 2 trailer vào mọi commit: `Coopnote-Account: <public_id>` (ai push) và
+   `Coopnote-Machine: <machine_id>` (máy nào). Server tra tên hiển thị từ `public_id`;
+   UI hiện "Đã nhận bản mới từ <tên> (máy <id>)".
 
 **Không tự động:** push vẫn bấm tay; xung đột vẫn mở panel cho người dùng chọn.

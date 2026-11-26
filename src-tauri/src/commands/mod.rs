@@ -570,7 +570,7 @@ pub fn sync_push(state: State<'_, AppState>) -> Result<SyncStatus> {
         .ok_or_else(|| AppError::Unsupported("vault chưa gắn team/repo".into()))?;
     // Đảm bảo mọi thay đổi đang có được commit trước khi đẩy.
     if repo.status()?.changed > 0 {
-        repo.commit_all(&with_machine(&state, "coopnote: đồng bộ tự động"))?;
+        repo.commit_all(&with_identity(&state, "coopnote: đồng bộ tự động"))?;
     }
     let token = maybe_repo_token(&state, &config)?;
     repo.push(token.as_deref())?;
@@ -1175,7 +1175,7 @@ pub fn git_commit(state: State<'_, AppState>, message: Option<String>) -> Result
             }
         )
     });
-    repo.commit_all(&with_machine(&state, &text))
+    repo.commit_all(&with_identity(&state, &text))
 }
 
 #[tauri::command]

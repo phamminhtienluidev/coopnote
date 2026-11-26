@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  parseAccountId,
   parseMachineId,
   publishPush,
   resetSubscribers,
@@ -42,8 +43,8 @@ describe("kênh báo push", () => {
       send: (event) => got.push(event),
     });
 
-    expect(publishPush({ repo: "owner/khac", machineId: null, at: 1 })).toBe(0);
-    expect(publishPush({ repo: "OWNER/team-notes", machineId: "abc12345", at: 2 })).toBe(1);
+    expect(publishPush({ repo: "owner/khac", machineId: null, account: null, at: 1 })).toBe(0);
+    expect(publishPush({ repo: "OWNER/team-notes", machineId: "abc12345", account: null, at: 2 })).toBe(1);
     expect(got).toHaveLength(1);
     expect(got[0]?.repo).toBe("owner/team-notes");
     expect(got[0]?.machineId).toBe("abc12345");
@@ -55,13 +56,15 @@ describe("kênh báo push", () => {
   it("client ném lỗi không làm hỏng vòng gửi", () => {
     subscribe({ userId: "u1", repos: new Set(["a/b"]), send: () => { throw new Error("closed"); } });
     subscribe({ userId: "u2", repos: new Set(["a/b"]), send: () => {} });
-    expect(publishPush({ repo: "a/b", machineId: null, at: 1 })).toBe(1);
+    expect(publishPush({ repo: "a/b", machineId: null, account: null, at: 1 })).toBe(1);
   });
 
   it("đọc machine id từ trailer commit", () => {
     expect(parseMachineId("sửa note\n\nCoopnote-Machine: 7k3m9q2p")).toBe("7k3m9q2p");
     expect(parseMachineId("Coopnote-Machine:ABC23456")).toBe("abc23456");
     expect(parseMachineId("không có trailer")).toBeNull();
+    expect(parseAccountId("x\n\nCoopnote-Account: 7k3m9q2p")).toBe("7k3m9q2p");
+    expect(parseAccountId("không có")).toBeNull();
     expect(parseMachineId(undefined)).toBeNull();
   });
 });

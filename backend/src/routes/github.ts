@@ -14,7 +14,7 @@ import {
   verifyUserInstallState,
   verifyWebhookSignature,
 } from "../lib/github";
-import { parseMachineId, publishPush } from "../lib/events";
+import { parseAccountId, parseMachineId, publishPush } from "../lib/events";
 import { newId } from "../lib/ids";
 import { requireAuth } from "../middleware/auth";
 
@@ -449,11 +449,21 @@ github.post("/github/webhook", async (c) => {
   if (event === "push") {
     const repo = payload.repository?.full_name;
     if (repo) {
+      const message = payload.head_commit?.message ?? payload.commits?.[0]?.message ?? null;
+      const accountId = parseAccountId(message);
+      let account: { id: string; name: string | null } | null = null;
+      if (accountId) {
+        const row = await c.env.DB.prepare(
+          "SELECT display_name FROM users WHERE public_id = ?",
+        )
+          .bind(accountId)
+          .first<{ display_name: string | null }>();
+        if (row) account = { id: accountId, name: row.display_name };
+      }
       publishPush({
         repo,
-        machineId: parseMachineId(
-          payload.head_commit?.message ?? payload.commits?.[0]?.message ?? null,
-        ),
+        machineId: parseMachineId(message),
+        account,
         at: nowSec(),
       });
     }
