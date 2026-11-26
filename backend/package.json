@@ -6,6 +6,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build:node": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.mjs",
+    "prestart": "npm run build:node",
     "start": "node dist/server.mjs",
     "serve": "npm run build:node && npm run start",
     "dev:code": "node scripts/dev-code.mjs",
