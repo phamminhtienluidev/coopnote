@@ -1104,11 +1104,24 @@ pub struct GitStatusDto {
 }
 
 /// Gắn trailer `Coopnote-Machine` vào commit để server biết máy nào vừa push.
-fn with_machine(state: &AppState, message: &str) -> String {
-    format!(
+/// Gắn trailer nhận dạng vào commit:
+/// - `Coopnote-Account`: ai push (UI hiện "bản mới từ &lt;tên&gt;")
+/// - `Coopnote-Machine`: máy nào push (khi một người dùng nhiều máy)
+fn with_identity(state: &AppState, message: &str) -> String {
+    let account = state
+        .auth
+        .lock()
+        .ok()
+        .and_then(|auth| auth.user.as_ref().and_then(|user| user.public_id.clone()));
+
+    let mut text = format!(
         "{message}\n\nCoopnote-Machine: {}",
         state.settings.machine_id()
-    )
+    );
+    if let Some(id) = account {
+        text.push_str(&format!("\nCoopnote-Account: {id}"));
+    }
+    text
 }
 
 fn vault_root(state: &State<'_, AppState>) -> Result<std::path::PathBuf> {
