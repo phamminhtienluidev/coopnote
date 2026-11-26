@@ -1,0 +1,13 @@
+# Worker đo CPU cho Argon2id (dùng 1 lần rồi xoá)
+#
+# Mục đích: trả lời câu hỏi "Argon2id 19 MiB / 2 vòng có vừa 10 ms CPU
+# của Workers Free không?" mà KHÔNG cần deploy backend, không cần D1,
+# không cần secret, không cần thẻ tín dụng.
+#
+# Deploy:  npx wrangler deploy -c probe/wrangler.toml
+# Xoá:     npx wrangler delete -c probe/wrangler.toml
+name = "coopnote-cpu-probe"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+
+# Không có binding nào: probe cố tình tách khỏi DB/auth để đo đúng 1 biến.

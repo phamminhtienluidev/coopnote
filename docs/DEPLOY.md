@@ -144,14 +144,64 @@ xuất hiện trên status bar.
 Sau deploy, kiểm tra ở Dashboard → Workers & Pages → chọn worker → **Triggers** phải thấy Cron.
 Cron xoá: `rate_limits` cũ > 1 ngày, invite hết hạn/đã dùng > 30 ngày, `auth_tokens` tương tự.
 
-## 9. Kiểm tra chi phí CPU (Argon2id)
+## 9. Đo CPU thật trước khi tin Free plan (Argon2id)
 
-Free tier giới hạn **10 ms CPU/request**. Argon2id 19 MiB/2 vòng có thể vượt.
+Workers **Free giới hạn 10 ms CPU mỗi request**; Paid là 30 giây (mặc định).
 
-- Dashboard → worker → **Metrics**: xem CPU time trung bình của `/auth/login`, `/auth/register`.
-- Nếu request trả lỗi **1101** (exceeded CPU) hoặc CPU > 10 ms:
-  giảm tham số trong `backend/src/lib/password.ts` (`memorySize: 19456 → 8192`, giữ 2 vòng),
-  deploy lại, đo lại. Không giảm dưới 8 MiB.
+Đo trên máy dev bằng đúng module WASM (`hash-wasm`, params y hệt `src/lib/password.ts`):
+
+| Thao tác | Trung vị | Khoảng |
+|---|---|---|
+| `argon2id` (đăng ký / reset) | **60 ms** | 55–93 ms |
+| `argon2Verify` (đăng nhập) | **54 ms** | 51–60 ms |
+
+Đây là **cận dưới** (Node trên PC); trên Workers kỳ vọng ≥ mức này. Nên phải đo trên Workers thật.
+
+### 9.1 Probe — không cần D1, secret hay thẻ
+
+```bash
+cd backend
+npx wrangler deploy -c probe/wrangler.toml
+# → https://coopnote-cpu-probe.<subdomain>.workers.dev
+```
+
+```bash
+curl https://<url>/ping                      # mức nền
+curl https://<url>/hash                      # 1 lần hash  = đường đăng ký
+curl "https://<url>/verify?h=<encoded>"      # 1 lần verify = đường đăng nhập
+```
+
+Cách đọc kết quả:
+
+- JSON có `ms` → so trực tiếp với **10**.
+- HTTP 5xx `Worker exceeded resource limits` = **Error 1102 (`exceededCpu`)** → vượt ngân sách.
+- Nếu bị 1102, dò ngược bằng `?mem=8192&iter=2`, `?mem=4096&iter=2`… đến khi có JSON.
+  Argon2 gần như **tuyến tính theo `mem × iter`** → suy ra mức 19456/2 cần bao nhiêu ms.
+
+Đo xong **xoá ngay** (probe không có auth, ai cũng gọi được):
+
+```bash
+npx wrangler delete -c probe/wrangler.toml
+```
+
+Kiểm tra probe chạy đúng mà không cần deploy: `node probe/smoke.mjs` (Node 24).
+
+### 9.2 CPU thật của backend
+
+- Dashboard → Workers & Pages → `coopnote-api` → **Logs**: mỗi invocation có `cpuTime`.
+  Gọi `POST /auth/login` một lần rồi đọc số.
+- **Metrics → Errors → Invocation Statuses** phải không có `exceededCpu`.
+
+### 9.3 Kết quả quyết định gì
+
+| Kết quả đo | Kết luận |
+|---|---|
+| CPU ≤ 10 ms | Free plan dùng được, không cần thẻ |
+| CPU > 10 ms / 1102 | Chọn: **Workers Paid $5/tháng** (giữ Argon2id đúng OWASP) hoặc **VPS** (bỏ giới hạn CPU) |
+
+**Không hạ tham số Argon2id cho vừa 10 ms.** Muốn xuống dưới 10 ms phải giảm còn cỡ
+3 MiB × 2 vòng — dưới mức tối thiểu OWASP (19 MiB), hash mật khẩu mất phần lớn tác dụng
+trước tấn công offline. 10 ms là giới hạn của *gói*, không phải của code.
 
 ## 10. Rollback / xoá
 
