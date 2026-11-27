@@ -46,3 +46,27 @@ APK là bản **debug** (ký bằng debug keystore) nên cài trực tiếp đư
   build sẽ dừng ở bước Rust. Khi đó cần tách `git` thành feature chỉ bật cho desktop.
 - Keyring bị thay bằng memory store → đăng xuất khi tắt app (chấp nhận ở bản offline).
 - Watcher (`notify`) có thể không chạy khi app xuống nền; UI vẫn có nút làm mới khi mở lại.
+
+## Đăng nhập trên mobile (dùng máy bạn làm server)
+
+Không cần VPS/domain. Điện thoại và máy tính **cùng Wi-Fi**:
+
+1. Trên máy tính, chạy backend cho mạng LAN:
+   ```powershell
+   cd D:\coopnote\backend
+   $env:HOST = "0.0.0.0"
+   $env:ENVIRONMENT = "development"
+   npm start
+   ```
+2. Mở cổng firewall (PowerShell **Admin**):
+   ```powershell
+   New-NetFirewallRule -DisplayName "coopnote 8787" -Direction Inbound -Protocol TCP -LocalPort 8787 -Action Allow
+   ```
+3. Lấy IP LAN: `ipconfig` → IPv4 Address (ví dụ `192.168.1.10`)
+4. Trên điện thoại: mở app → **Cài đặt** (bánh răng) → nhập `http://192.168.1.10:8787` → Lưu
+5. Đăng nhập bằng tài khoản đã xác nhận email
+
+Token được lưu ở `secrets.json` trong vùng riêng của app (sandbox), nên **không mất phiên**
+khi tắt app. Bản debug cho phép HTTP; bản phát hành phải dùng HTTPS.
+
+Lưu ý: kênh nhận push (SSE) chỉ sống khi app đang mở — mobile không chạy nền như desktop.

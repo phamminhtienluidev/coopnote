@@ -51,6 +51,79 @@ impl SecretStore for KeyringStore {
     }
 }
 
+/// Store trong file JSON ở app data dir — dùng cho mobile (không có keyring/Keychain).
+///
+/// File nằm trong vùng riêng của app (Android/iOS sandbox). Ghi atomic + quyền 0600
+/// trên Unix. Desktop vẫn dùng keyring.
+pub struct FileStore {
+    path: std::path::PathBuf,
+    lock: std::sync::Mutex<()>,
+}
+
+impl FileStore {
+    pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            lock: std::sync::Mutex::new(()),
+        }
+    }
+
+    fn read_all(&self) -> Result<std::collections::BTreeMap<String, String>> {
+        match std::fs::read_to_string(&self.path) {
+            Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                Ok(std::collections::BTreeMap::new())
+            }
+            Err(err) => Err(AppError::Io(err)),
+        }
+    }
+
+    fn write_all(&self, map: &std::collections::BTreeMap<String, String>) -> Result<()> {
+        let text = serde_json::to_string(map)
+            .map_err(|err| AppError::Unsupported(format!("secret json: {err}")))?;
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        crate::vault::fs::atomic_write(&self.path, text.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
+    }
+}
+
+impl SecretStore for FileStore {
+    fn set(&self, key: &str, secret: &str) -> Result<()> {
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| AppError::Unsupported("secret store bị poison".into()))?;
+        let mut map = self.read_all()?;
+        map.insert(key.to_string(), secret.to_string());
+        self.write_all(&map)
+    }
+
+    fn get(&self, key: &str) -> Result<Option<String>> {
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| AppError::Unsupported("secret store bị poison".into()))?;
+        Ok(self.read_all()?.get(key).cloned())
+    }
+
+    fn delete(&self, key: &str) -> Result<()> {
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| AppError::Unsupported("secret store bị poison".into()))?;
+        let mut map = self.read_all()?;
+        map.remove(key);
+        self.write_all(&map)
+    }
+}
+
 #[derive(Default)]
 pub struct MemoryStore {
     inner: std::sync::Mutex<std::collections::HashMap<String, String>>,

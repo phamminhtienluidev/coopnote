@@ -63,7 +63,7 @@ export function TopBar({
 
       <button
         type="button"
-        className="btn desktop-only"
+        className="btn"
         data-size="icon"
         onClick={onOpenSettings}
         aria-label="Cài đặt"

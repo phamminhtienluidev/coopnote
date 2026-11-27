@@ -1,5 +1,5 @@
 use coopnote_core::auth::api::{AuthApi, AuthUser};
-use coopnote_core::auth::store::{KeyringStore, MemoryStore, SecretStore};
+use coopnote_core::auth::store::{FileStore, KeyringStore, MemoryStore, SecretStore};
 use coopnote_core::auth::KEYRING_SERVICE;
 use coopnote_core::index::Index;
 use coopnote_core::settings::SettingsStore;
@@ -79,9 +79,11 @@ pub struct AppState {
 impl AppState {
     pub fn new(app_data_dir: std::path::PathBuf) -> Self {
         // CI/headless không có Secret Service → cho phép tắt keyring khi dev.
-        // Mobile không có keyring/Secret Service → chỉ giữ token trong RAM.
+        // Mobile không có keyring/Keychain → lưu trong file riêng của app (sandbox),
+        // ghi atomic + 0600 để giữ phiên đăng nhập qua lần mở sau.
         #[cfg(mobile)]
-        let secrets: Box<dyn SecretStore> = Box::new(MemoryStore::new());
+        let secrets: Box<dyn SecretStore> =
+            Box::new(FileStore::new(app_data_dir.join("secrets.json")));
 
         #[cfg(not(mobile))]
         let secrets: Box<dyn SecretStore> = if std::env::var("COOPNOTE_DISABLE_KEYRING").is_ok() {
