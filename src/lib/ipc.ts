@@ -101,6 +101,16 @@ export const ipc = {
     return isTauri() ? invoke("vault_tree") : Promise.resolve(mockVaultTree());
   },
 
+  /** Nhập file ngoài vào vault; trả về path các note đã tạo. */
+  vaultImportFiles(paths: string[]): Promise<string[]> {
+    return isTauri() ? invoke("vault_import_files", { paths }) : Promise.resolve([]);
+  },
+
+  /** Xuất toàn bộ vault thành một file Markdown tại `dest`. */
+  vaultExportBundle(dest: string): Promise<number> {
+    return isTauri() ? invoke("vault_export_bundle", { dest }) : Promise.resolve(0);
+  },
+
   noteRead(path: string): Promise<NoteDoc | null> {
     return isTauri() ? invoke("note_read", { path }) : Promise.resolve(mockNote(path));
   },

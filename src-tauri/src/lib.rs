@@ -7,6 +7,7 @@ use state::AppState;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
             use tauri::Manager;
 
@@ -42,6 +43,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::vault_open,
             commands::vault_open_default,
+            commands::vault_import_files,
+            commands::vault_export_bundle,
             commands::vault_info,
             commands::vault_tree,
             commands::index_status,

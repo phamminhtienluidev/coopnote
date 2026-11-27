@@ -17,7 +17,7 @@ import { TeamPanel } from "@/features/team/TeamPanel";
 import { SyncPanel } from "@/features/sync/SyncPanel";
 import { SettingsPanel } from "@/features/settings/SettingsPanel";
 import { ipc, isTauri, onVaultChanged } from "@/lib/ipc";
-import { pickVaultDirectory } from "@/lib/dialog";
+import { pickMarkdownFiles, pickVaultDirectory, saveBundleFile } from "@/lib/dialog";
 import type {
   AppSettings,
   AuthState,
@@ -640,6 +640,39 @@ export function App() {
     }
   }, [renameTarget, refreshTree, ensureTab]);
 
+  /** Nhập file .md/.txt bên ngoài vào vault (mobile: content URI). */
+  const importFiles = useCallback(async () => {
+    try {
+      const paths = await pickMarkdownFiles();
+      if (paths.length === 0) return;
+      const created = await ipc.vaultImportFiles(paths);
+      await refreshTree();
+      setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+      if (created[0]) {
+        ensureTab(created[0]);
+        setActivePath(created[0]);
+        setView("doc");
+      }
+      notify(`Đã nhập ${created.length} ghi chú.`);
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+    }
+  }, [refreshTree, ensureTab, notify]);
+
+  /** Xuất toàn bộ vault thành một file Markdown. */
+  const exportVault = useCallback(async () => {
+    try {
+      await flush();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const dest = await saveBundleFile(`coopnote-${stamp}.md`);
+      if (!dest) return;
+      const count = await ipc.vaultExportBundle(dest);
+      notify(`Đã xuất ${count} ghi chú.`);
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+    }
+  }, [flush, notify]);
+
   /** Nhân bản note rồi mở bản sao. */
   const duplicateNote = useCallback(
     async (path: string) => {
@@ -1218,6 +1251,8 @@ export function App() {
           onInsertLink={(path, name) => setLinkTarget({ path, name })}
           onOpenTrash={() => setTrashOpen(true)}
           onDuplicate={(path) => void duplicateNote(path)}
+          onImportFiles={() => void importFiles()}
+          onExportVault={() => void exportVault()}
           tags={tagList}
           onOpenTag={(tag) => void openTag(tag)}
         />

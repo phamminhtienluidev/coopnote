@@ -41,9 +41,15 @@ Quyết định: dùng lại lõi Git của desktop, không viết sync server m
 - Kênh SSE vẫn mở khi app đang chạy; OS treo app thì không có push (giới hạn của mobile)
 - Xung đột: mở SyncPanel như desktop
 
-## Chưa có
+## Nhập–xuất vault
 
-- Nhập–xuất vault (cần plugin fs/SAF: dialog Android trả URI, không phải đường dẫn file)
+- **Nhập**: Sidebar → **Nhập file…** → chọn một/nhiều file → mỗi file thành một note
+  (tên lấy từ heading `# ...` đầu tiên, không có thì theo tên file)
+- **Xuất**: Sidebar → **Xuất vault…** → lưu một file `.md` gộp toàn bộ ghi chú
+- Android: dialog trả `content://`; Rust đọc/ghi qua `tauri-plugin-fs` (AndroidFs),
+  nên **không** cần quyền truy cập bộ nhớ ngoài
+
+## Chưa có
 - iOS (cần Mac + Apple Developer để build lên máy thật; chỉ scaffold được code)
 - Team/invite UI trên mobile (panel đang gắn ở status bar đã ẩn)
 - Kiểm thử trên thiết bị thật (touch, bàn phím ảo, app bị OS treo)

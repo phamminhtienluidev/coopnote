@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FileText, Folder, FolderOpen, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Download, FileText, Folder, FolderOpen, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { TagCount, TreeNode } from "@/lib/types";
 import clsx from "clsx";
 
@@ -21,6 +21,10 @@ interface SidebarProps {
   tags: TagCount[];
   /** Bấm thẻ → xem các note có thẻ đó. */
   onOpenTag: (tag: string) => void;
+  /** Nhập file ngoài vào vault. */
+  onImportFiles: () => void;
+  /** Xuất toàn bộ vault ra một file. */
+  onExportVault: () => void;
   /** Nhân bản note. */
   onDuplicate: (path: string) => void;
   /** Mở thùng rác. */
@@ -50,6 +54,8 @@ export function Sidebar({
   onInsertLink,
   onOpenTrash,
   onDuplicate,
+  onImportFiles,
+  onExportVault,
   tags,
   onOpenTag,
 }: SidebarProps) {
@@ -275,6 +281,26 @@ export function Sidebar({
         >
           <Trash2 size={11} aria-hidden="true" />
           <span>Thùng rác</span>
+        </button>
+        <button
+          type="button"
+          className="prop-add"
+          style={{ marginBottom: 4, paddingLeft: 0 }}
+          onClick={onImportFiles}
+          title="Chọn file .md/.txt để thêm vào vault"
+        >
+          <Download size={11} aria-hidden="true" />
+          <span>Nhập file…</span>
+        </button>
+        <button
+          type="button"
+          className="prop-add"
+          style={{ marginBottom: 4, paddingLeft: 0 }}
+          onClick={onExportVault}
+          title="Xuất toàn bộ vault thành một file Markdown"
+        >
+          <Upload size={11} aria-hidden="true" />
+          <span>Xuất vault…</span>
         </button>
         <div>Markdown là nguồn sự thật</div>
         <div>Index dựng lại được bất cứ lúc nào</div>

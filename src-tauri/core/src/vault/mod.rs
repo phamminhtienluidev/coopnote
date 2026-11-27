@@ -653,6 +653,34 @@ impl Vault {
         Ok(())
     }
 
+    /// Nhập nội dung có sẵn thành note mới ở gốc vault (giữ nguyên bytes).
+    ///
+    /// Tên file lấy từ heading `# ...` đầu tiên; không có thì dùng `fallback_title`.
+    pub fn import_note(&self, fallback_title: &str, raw: &str) -> Result<NoteDoc> {
+        let heading = raw
+            .lines()
+            .find_map(|line| line.strip_prefix("# ").map(str::trim))
+            .filter(|text| !text.is_empty())
+            .map(str::to_string);
+        let title = heading.unwrap_or_else(|| normalize_title(fallback_title).to_string());
+        let slug = note_slug(&title);
+
+        let mut file = format!("{slug}.md");
+        let mut suffix = 2;
+        while self.root().join(&file).exists() {
+            if suffix > 999 {
+                return Err(AppError::InvalidInput(
+                    "quá nhiều note cùng tên khi nhập".into(),
+                ));
+            }
+            file = format!("{slug}-{suffix}.md");
+            suffix += 1;
+        }
+
+        fs::atomic_write(&self.root().join(&file), raw.as_bytes())?;
+        self.read(&file)
+    }
+
     /// Nhân bản một note (byte-identical, không copy note con), tên `<stem>-copy`.
     pub fn duplicate_note(&self, rel: &str) -> Result<NoteDoc> {
         let abs = fs::resolve_in_root(&self.root, rel)?;

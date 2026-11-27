@@ -16,6 +16,7 @@ use coopnote_core::vault::{
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_fs::FsExt;
 
 /// Trạng thái đồng bộ hiển thị ở status bar. M6 sẽ làm cho nó sống.
 #[derive(Debug, Clone, Serialize)]
@@ -188,6 +189,94 @@ pub fn vault_tree(state: State<'_, AppState>) -> Result<Vec<TreeNode>> {
         }
     }
     with_vault(&state, |v| v.tree())
+}
+
+/// Nhập các file .md/.txt bên ngoài vào vault.
+///
+/// Mobile: dialog trả về `content://` — đọc qua AndroidFs của plugin-fs.
+#[tauri::command]
+pub fn vault_import_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<Vec<String>> {
+    use std::io::Read;
+
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+
+    let mut created: Vec<String> = Vec::new();
+    for path in paths {
+        let mut opts = tauri_plugin_fs::OpenOptions::new();
+        opts.read(true);
+        let mut file = app
+            .fs()
+            .open(std::path::PathBuf::from(&path), opts)
+            .map_err(|err| AppError::Unsupported(format!("không mở được file đã chọn: {err}")))?;
+
+        let mut raw = String::new();
+        file.read_to_string(&mut raw).map_err(AppError::Io)?;
+
+        let fallback = path
+            .rsplit(['/', ':'])
+            .next()
+            .unwrap_or("Ghi chú nhập")
+            .trim_end_matches(".md")
+            .trim_end_matches(".markdown")
+            .trim_end_matches(".txt")
+            .to_string();
+
+        let doc = vault.import_note(&fallback, &raw)?;
+        created.push(doc.path);
+    }
+
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            let _ = index.sync(vault);
+        }
+    }
+    Ok(created)
+}
+
+/// Xuất toàn bộ note thành **một file Markdown** tại đường dẫn người dùng chọn.
+#[tauri::command]
+pub fn vault_export_bundle(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    dest: String,
+) -> Result<usize> {
+    use std::io::Write;
+
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+
+    let paths = vault.notes()?;
+    let mut bundle = String::new();
+    bundle.push_str("# coopnote — bản xuất\n\n");
+    bundle.push_str(&format!("{} ghi chú.\n\n", paths.len()));
+    for rel in &paths {
+        bundle.push_str(&format!("<!-- {rel} -->\n\n"));
+        let raw = std::fs::read_to_string(vault.root().join(rel)).unwrap_or_default();
+        bundle.push_str(raw.trim_end());
+        bundle.push_str("\n\n---\n\n");
+    }
+
+    let mut opts = tauri_plugin_fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    let mut file = app
+        .fs()
+        .open(std::path::PathBuf::from(&dest), opts)
+        .map_err(|err| AppError::Unsupported(format!("không ghi được file đích: {err}")))?;
+    file.write_all(bundle.as_bytes()).map_err(AppError::Io)?;
+    file.flush().map_err(AppError::Io)?;
+
+    Ok(paths.len())
 }
 
 /// Mở vault mặc định trong app data dir — dùng cho mobile (không có chọn thư mục).
