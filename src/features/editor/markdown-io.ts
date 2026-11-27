@@ -222,6 +222,37 @@ turndown.addRule("coopnoteWikiLink", {
   },
 });
 
+/**
+ * Làm sạch HTML trước khi hiển thị ở chế độ Xem: bỏ script/style/iframe,
+ * thuộc tính on* và URL javascript:.
+ */
+export function sanitizeHtml(html: string): string {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+
+  template.content
+    .querySelectorAll("script, style, iframe, object, embed, link, meta, base, form")
+    .forEach((el) => el.remove());
+
+  for (const el of Array.from(template.content.querySelectorAll("*"))) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on")) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (
+        (name === "href" || name === "src" || name === "xlink:href") &&
+        /^\s*javascript:/i.test(attr.value)
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+
+  return template.innerHTML;
+}
+
 export function htmlToMd(html: string): string {
   const md = turndown.turndown(html);
   return `${md.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;

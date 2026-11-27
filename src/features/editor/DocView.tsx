@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Code2, Eye, List, Loader2, X } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, Code2, Eye, List, Loader2, X } from "lucide-react";
 import type { Backlink, EditorChange, NoteDoc } from "@/lib/types";
 import { ipc } from "@/lib/ipc";
 import { Editor, type EditorHandle } from "./Editor";
 import { PropsEditor } from "./PropsEditor";
+import { mdToHtml, sanitizeHtml } from "./markdown-io";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
 
@@ -108,7 +109,7 @@ export function DocView({
 }: Props) {
   // File ngoài dialect, hoặc chứa cấu trúc editor chưa hỗ trợ (bảng, ảnh, footnote…)
   // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
-  const [mode, setMode] = useState<"edit" | "source">("edit");
+  const [mode, setMode] = useState<"edit" | "source" | "preview">("edit");
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [outlineOpen, setOutlineOpen] = useState(true);
   const editorApi = useRef<EditorHandle | null>(null);
@@ -182,7 +183,8 @@ export function DocView({
 
   useEffect(() => {
     if (!doc) return;
-    setMode(doc.lossless && doc.editorGaps.length === 0 ? "edit" : "source");
+    // Không sửa được ở editor → mở chế độ Xem (đọc được ngay), vẫn có Nguồn để sửa.
+    setMode(doc.lossless && doc.editorGaps.length === 0 ? "edit" : "preview");
   }, [doc?.id, doc?.lossless, doc?.editorGaps]);
 
   if (loading) {
@@ -252,6 +254,17 @@ export function DocView({
               type="button"
               className="btn"
               style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
+              aria-pressed={mode === "preview"}
+              onClick={() => setMode("preview")}
+              title="Chỉ đọc — hiển thị đầy đủ markdown (bảng, ảnh, code)"
+            >
+              <BookOpen size={12} aria-hidden="true" />
+              Xem
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
               aria-pressed={mode === "edit"}
               onClick={() => setMode("edit")}
               disabled={!canEdit}
@@ -308,7 +321,7 @@ export function DocView({
         ) : doc.editorGaps.length > 0 ? (
           <div className="callout" data-tone="warn">
             <span>
-              Editor chưa hỗ trợ: <b>{doc.editorGaps.join(", ")}</b>. Đang mở ở chế độ{" "}
+              Note có cấu trúc editor chưa sửa được: <b>{doc.editorGaps.join(", ")}</b>. Đang mở ở chế độ{" "}
               <b>Nguồn</b> — sửa ở đây vẫn an toàn, chỉ không có định dạng trực quan.
             </span>
           </div>
@@ -414,6 +427,19 @@ export function DocView({
           resolveAsset={resolveAsset}
           knownLinks={knownLinks}
           onOpenWiki={onOpenWiki}
+        />
+      ) : mode === "preview" ? (
+        <div
+          className="md-preview"
+          onClick={(e) => {
+            const chip = (e.target as HTMLElement).closest("[data-wiki]");
+            if (!chip) return;
+            e.preventDefault();
+            onOpenWiki?.(chip.getAttribute("data-wiki") ?? "");
+          }}
+          dangerouslySetInnerHTML={{
+            __html: sanitizeHtml(mdToHtml(doc.body, resolveAsset, knownLinks)),
+          }}
         />
       ) : (
         <textarea

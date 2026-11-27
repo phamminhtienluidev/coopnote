@@ -880,6 +880,16 @@ export function App() {
   // Thay đổi từ bên ngoài (Notepad, Obsidian, git pull…).
   useEffect(() => {
     return onVaultChanged((paths) => {
+      // File mới/xoá/đổi tên từ ngoài → cây + số note + thẻ phải cập nhật.
+      void refreshTree();
+      void (async () => {
+        try {
+          setIndexNotes((await ipc.indexStatus()).notes);
+        } catch {
+          /* vault đang đóng */
+        }
+      })();
+
       const current = docRef.current;
       if (!current) return;
       if (!paths.includes(current.path)) return;
