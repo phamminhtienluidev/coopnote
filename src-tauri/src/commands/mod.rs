@@ -665,15 +665,18 @@ pub fn sync_bind(state: State<'_, AppState>, team_id: String) -> Result<SyncStat
     let repo = GitRepo::open_or_init(&root)?;
     let remote = format!("https://github.com/{}.git", repo_info.full_name);
     repo.set_remote(&remote)?;
-    write_sync_config(
-        &repo,
-        &VaultSyncConfig {
-            kind: Some("team".into()),
-            team_id: Some(team_id),
-            repo_id: repo_info.id,
-            remote,
-        },
-    )?;
+    let config = VaultSyncConfig {
+        kind: Some("team".into()),
+        team_id: Some(team_id),
+        repo_id: repo_info.id,
+        remote,
+    };
+    write_sync_config(&repo, &config)?;
+
+    // Gắn xong thì tải nội dung có sẵn ngay (repo rỗng thì bỏ qua, không chặn bind).
+    if let Ok(token) = maybe_repo_token(&state, &config) {
+        let _ = repo.pull(token.as_deref());
+    }
     build_sync_status(&root)
 }
 
@@ -708,15 +711,17 @@ pub fn sync_bind_personal(
     let repo = GitRepo::open_or_init(&root)?;
     let remote = format!("https://github.com/{}.git", repo_info.full_name);
     repo.set_remote(&remote)?;
-    write_sync_config(
-        &repo,
-        &VaultSyncConfig {
-            kind: Some("personal".into()),
-            team_id: None,
-            repo_id: repo_info.id,
-            remote,
-        },
-    )?;
+    let config = VaultSyncConfig {
+        kind: Some("personal".into()),
+        team_id: None,
+        repo_id: repo_info.id,
+        remote,
+    };
+    write_sync_config(&repo, &config)?;
+
+    if let Ok(token) = maybe_repo_token(&state, &config) {
+        let _ = repo.pull(token.as_deref());
+    }
     build_sync_status(&root)
 }
 
@@ -853,6 +858,57 @@ fn require_api(auth: &crate::state::AuthState) -> Result<coopnote_core::auth::ap
 }
 
 /// Khôi phục phiên từ refresh token trong keyring (nếu có).
+/// Access token còn dùng được; nếu chưa có thì refresh từ refresh token trong keyring.
+fn current_or_refreshed_access(state: &AppState) -> Result<Option<String>> {
+    if let Ok(auth) = state.auth.lock() {
+        if let Some(access) = auth.access.clone() {
+            return Ok(Some(access));
+        }
+    }
+    refresh_access_token(state)
+}
+
+/// Refresh chủ động — dùng khi kênh SSE đứt và access token cũ đã hết hạn (15 phút).
+fn refresh_access_token(state: &AppState) -> Result<Option<String>> {
+    let (api, refresh) = {
+        let auth = state
+            .auth
+            .lock()
+            .map_err(|_| AppError::Unsupported("auth state bị poison".into()))?;
+        let Some(api) = auth.api.clone() else {
+            return Ok(None);
+        };
+        let Some(refresh) = state.secrets.get(auth::REFRESH_KEY)? else {
+            return Ok(None);
+        };
+        (api, refresh)
+    };
+
+    match api.refresh(&refresh) {
+        Ok(result) => {
+            state
+                .secrets
+                .set(auth::REFRESH_KEY, &result.refresh_token)?;
+            let mut auth = state
+                .auth
+                .lock()
+                .map_err(|_| AppError::Unsupported("auth state bị poison".into()))?;
+            auth.access = Some(result.access_token.clone());
+            Ok(Some(result.access_token))
+        }
+        // Refresh chết (hết hạn / bị thu hồi) → coi như chưa đăng nhập.
+        Err(AppError::Auth(_)) => {
+            let _ = state.secrets.delete(auth::REFRESH_KEY);
+            if let Ok(mut auth) = state.auth.lock() {
+                auth.access = None;
+                auth.user = None;
+            }
+            Ok(None)
+        }
+        Err(err) => Err(err),
+    }
+}
+
 fn restore_session(state: &AppState) -> Result<()> {
     let mut auth = state
         .auth
@@ -941,7 +997,8 @@ pub fn sync_events_start(app: AppHandle, state: State<'_, AppState>) -> Result<(
     if auth.events.is_some() {
         return Ok(());
     }
-    let (Some(api), Some(access)) = (auth.api.clone(), auth.access.clone()) else {
+    // Không cần access ngay: vòng lặp tự lấy/refresh token trước mỗi lần nối.
+    let Some(api) = auth.api.clone() else {
         return Ok(());
     };
 
@@ -950,13 +1007,28 @@ pub fn sync_events_start(app: AppHandle, state: State<'_, AppState>) -> Result<(
     let handle = app.clone();
     let thread = std::thread::spawn(move || {
         while !stop_thread.load(Ordering::Relaxed) {
-            let _ = api.stream_events(
-                &access,
-                || stop_thread.load(Ordering::Relaxed),
-                |data| {
-                    let _ = handle.emit("coopnote://remote-push", data.to_string());
-                },
-            );
+            let Some(state) = handle.try_state::<AppState>() else {
+                break;
+            };
+            // Dùng token hiện tại; nếu chưa có thì refresh.
+            let token = match state.auth.lock() {
+                Ok(guard) => guard.access.clone(),
+                Err(_) => break,
+            }
+            .or_else(|| current_or_refreshed_access(state.inner()).unwrap_or(None));
+
+            if let Some(token) = token {
+                let _ = api.stream_events(
+                    &token,
+                    || stop_thread.load(Ordering::Relaxed),
+                    |data| {
+                        let _ = handle.emit("coopnote://remote-push", data.to_string());
+                    },
+                );
+                // Kết nối đứt (mạng/token hết hạn): refresh trước khi nối lại.
+                let _ = refresh_access_token(state.inner());
+            }
+
             if stop_thread.load(Ordering::Relaxed) {
                 break;
             }

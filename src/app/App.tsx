@@ -326,6 +326,37 @@ export function App() {
     void ipc.syncEventsStart().catch(() => {});
   }, [auth?.signedIn]);
 
+  /** Thông báo ngắn, tự tắt sau 8 giây. */
+  const notify = useCallback((text: string) => {
+    setPushNotice(text);
+    window.clearTimeout(pushNoticeTimer.current);
+    pushNoticeTimer.current = window.setTimeout(() => setPushNotice(null), 8000);
+  }, []);
+
+  /** Có bản mới nhưng đang gõ dở → ghi nhớ, lưu xong kéo bù. */
+  const pendingPull = useRef(false);
+  const drainPendingPull = useCallback(async () => {
+    if (!pendingPull.current) return;
+    if (conflictRef.current || dirty.current || saveStateRef.current === "saving") return;
+
+    pendingPull.current = false;
+    try {
+      const pulled = await ipc.syncPull();
+      setSync(pulled);
+      if (pulled.state === "conflict") {
+        setSyncOpen(true);
+        notify("Bản mới về nhưng có xung đột — cần bạn chọn cách xử lý.");
+        return;
+      }
+      setDataVersion((v) => v + 1);
+      void refreshGit();
+      notify("Đã kéo bản mới từ đồng đội (sau khi lưu xong).");
+    } catch {
+      // Mất mạng: để lần lưu sau thử lại.
+      pendingPull.current = true;
+    }
+  }, [notify, refreshGit]);
+
   /** Server báo có người push → kéo đúng một lần, cùng điều kiện an toàn. */
   const handleRemotePush = useCallback(
     async (raw: string) => {
@@ -342,14 +373,10 @@ export function App() {
         // Payload lạ: vẫn kéo, chỉ không hiện tên.
       }
 
-      const notice = (text: string) => {
-        setPushNotice(text);
-        window.clearTimeout(pushNoticeTimer.current);
-        pushNoticeTimer.current = window.setTimeout(() => setPushNotice(null), 8000);
-      };
-
       if (conflictRef.current || dirty.current || saveStateRef.current === "saving") {
-        // Đang bận: không kéo để khỏi mất chữ; người dùng thấy khi mở panel.
+        // Đang bận: nhớ lại và tự kéo sau khi lưu xong (không mất chữ).
+        pendingPull.current = true;
+        notify(`Có bản mới từ ${who}${machine} — sẽ tự kéo sau khi lưu xong.`);
         return;
       }
       try {
@@ -357,17 +384,17 @@ export function App() {
         setSync(pulled);
         if (pulled.state === "conflict") {
           setSyncOpen(true);
-          notice(`Bản mới từ ${who}${machine} nhưng có xung đột — cần bạn chọn cách xử lý.`);
+          notify(`Bản mới từ ${who}${machine} nhưng có xung đột — cần bạn chọn cách xử lý.`);
           return;
         }
         setDataVersion((v) => v + 1);
         void refreshGit();
-        notice(`Đã nhận bản mới từ ${who}${machine}.`);
+        notify(`Đã nhận bản mới từ ${who}${machine}.`);
       } catch {
         // Mất mạng: bỏ qua; lần push sau server sẽ báo lại.
       }
     },
-    [refreshGit],
+    [refreshGit, notify],
   );
 
   useEffect(() => {
@@ -417,6 +444,8 @@ export function App() {
       setSaveError(null);
       setSaveState("saved");
       void refreshGit();
+      // Chờ 1,2 giây để không chen vào lúc người dùng vừa gõ tiếp.
+      window.setTimeout(() => void drainPendingPull(), 1200);
 
       // Tự tạo mốc lịch sử sau 20s không sửa gì (M5). Chỉ khi đã bật git.
       window.clearTimeout(autoCommit.current);
