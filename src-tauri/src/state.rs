@@ -1,5 +1,7 @@
 use coopnote_core::auth::api::{AuthApi, AuthUser};
-use coopnote_core::auth::store::{FileStore, KeyringStore, MemoryStore, SecretStore};
+#[cfg(mobile)]
+use coopnote_core::auth::store::FileStore;
+use coopnote_core::auth::store::{KeyringStore, MemoryStore, SecretStore};
 use coopnote_core::auth::KEYRING_SERVICE;
 use coopnote_core::index::Index;
 use coopnote_core::settings::SettingsStore;
