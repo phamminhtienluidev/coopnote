@@ -1405,3 +1405,63 @@
 .prop-link:hover {
   color: var(--accent);
 }
+/* ---------------------------------------------------------------------------
+   Muc luc (outline) ben phai note
+   --------------------------------------------------------------------------- */
+.doc-shell { display: flex; align-items: flex-start; justify-content: center; gap: 4px; }
+.doc-shell > .doc { flex: 0 1 720px; min-width: 0; }
+.doc-outline {
+  position: sticky; top: 16px; flex: 0 0 210px; width: 210px;
+  max-height: calc(100vh - 150px); overflow-y: auto; padding: 40px 10px 40px 0;
+}
+.outline-item {
+  display: block; width: 100%; padding: 3px 8px; border: 0;
+  border-left: 2px solid transparent; border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: none; color: var(--muted-fg); font-size: 12px; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.outline-item:hover { color: var(--fg); background: color-mix(in oklab, var(--muted-fg) 8%, transparent); }
+.outline-item[data-level="1"] { padding-left: 8px; color: var(--fg); font-weight: 600; }
+.outline-item[data-level="2"] { padding-left: 18px; }
+.outline-item[data-level="3"] { padding-left: 28px; font-size: 11.5px; }
+.outline-item[data-level="4"],
+.outline-item[data-level="5"],
+.outline-item[data-level="6"] { padding-left: 38px; font-size: 11.5px; }
+@media (max-width: 1100px) { .doc-outline { display: none; } }
+
+/* Thanh tim trong note */
+.find-bar {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 10px; padding: 4px 8px;
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card); font-size: 12px;
+}
+.find-bar input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 0; background: transparent; color: var(--fg); font: inherit; outline: none; }
+.find-count { font-family: var(--mono-font); font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
+
+/* Danh sach the o sidebar */
+.tag-list { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 6px 8px; }
+.tag-pill {
+  padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
+  background: none; color: var(--muted-fg); font-size: 11px; cursor: pointer;
+}
+.tag-pill:hover { color: var(--fg); background: color-mix(in oklab, var(--accent) 10%, transparent); }
+/* Thanh dinh dang trong editor */
+.editor-toolbar {
+  position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 2px; padding: 4px 0 6px; margin-bottom: 10px;
+  border-bottom: 1px solid var(--border); background: var(--bg);
+}
+.editor-toolbar .btn { height: 26px; min-width: 26px; padding: 0 6px; font-size: 12px; }
+.tb-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+
+/* Slash menu */
+.slash-menu {
+  position: fixed; z-index: 80; width: 230px; max-height: 320px; overflow-y: auto; padding: 4px;
+  border: 1px solid var(--border); border-radius: var(--r); background: var(--card);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+.slash-menu .row { height: 30px; }
+.slash-menu .row[data-active="true"] {
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: var(--fg);
+}
+.slash-hint { margin-left: auto; font-family: var(--mono-font); font-size: 10px; color: var(--muted-fg); }

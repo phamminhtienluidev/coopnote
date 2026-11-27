@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+/// Thư mục chứa note đã xoá — bắt đầu bằng '.' nên `walk` bỏ qua, không index.
+pub const TRASH_DIR: &str = ".trash";
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteDoc {
@@ -52,6 +55,17 @@ pub struct DeleteResult {
     pub path: String,
     /// Số note con bị xoá kèm (nằm trong thư mục cùng tên với note).
     pub removed_children: usize,
+}
+
+/// Một mục trong thùng rác (thư mục `.trash/`, không hiện trong cây, không index).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashEntry {
+    /// `"<stamp>/<đường dẫn gốc>"` — dùng cho restore/purge.
+    pub id: String,
+    pub path: String,
+    pub deleted_at: u64,
+    pub children: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -302,6 +316,285 @@ impl Vault {
         }
 
         self.read(&new_rel)
+    }
+
+    fn trash_root(&self) -> PathBuf {
+        self.root().join(TRASH_DIR)
+    }
+
+    fn new_trash_dir(&self) -> Result<(String, PathBuf)> {
+        let root = self.trash_root();
+        std::fs::create_dir_all(&root)?;
+        // Giữ thùng rác ngoài Git mà không đụng .gitignore của người dùng.
+        let ignore = root.join(".gitignore");
+        if !ignore.exists() {
+            let _ = std::fs::write(&ignore, "*\n!.gitignore\n");
+        }
+        let base = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        for i in 0..1000u32 {
+            let name = if i == 0 {
+                format!("{base}")
+            } else {
+                format!("{base}-{i}")
+            };
+            let dir = root.join(&name);
+            if !dir.exists() {
+                std::fs::create_dir_all(&dir)?;
+                return Ok((name, dir));
+            }
+        }
+        Err(AppError::Unsupported(
+            "không tạo được thư mục thùng rác".into(),
+        ))
+    }
+
+    /// Chuyển note (và thư mục con cùng tên) vào `.trash/` — khôi phục được.
+    pub fn trash_note(&self, rel: &str) -> Result<DeleteResult> {
+        let rel = rel.trim().trim_start_matches('/');
+        if rel.is_empty() {
+            return Err(AppError::InvalidInput("đường dẫn rỗng".into()));
+        }
+        if !rel.to_lowercase().ends_with(".md") {
+            return Err(AppError::InvalidInput(
+                "chỉ xoá được file .md trong vault".into(),
+            ));
+        }
+
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        if !abs.is_file() {
+            return Err(AppError::NotFound(rel.to_string()));
+        }
+
+        let (parent, file) = match rel.rsplit_once('/') {
+            Some((p, n)) => (p.to_string(), n.to_string()),
+            None => (String::new(), rel.to_string()),
+        };
+        let stem = file
+            .strip_suffix(".md")
+            .or_else(|| file.strip_suffix(".MD"))
+            .unwrap_or(&file)
+            .to_string();
+        let base = if parent.is_empty() {
+            self.root().to_path_buf()
+        } else {
+            fs::resolve_in_root(&self.root, &parent)?
+        };
+        let child_dir = base.join(&stem);
+
+        let removed_children = if child_dir.is_dir() {
+            fs::list_markdown(&child_dir)?.len()
+        } else {
+            0
+        };
+
+        let (_stamp, dest_dir) = self.new_trash_dir()?;
+        let dest_parent = if parent.is_empty() {
+            dest_dir
+        } else {
+            let dir = dest_dir.join(&parent);
+            std::fs::create_dir_all(&dir)?;
+            dir
+        };
+
+        std::fs::rename(&abs, dest_parent.join(&file))?;
+        if child_dir.is_dir() {
+            std::fs::rename(&child_dir, dest_parent.join(&stem))?;
+        }
+
+        Ok(DeleteResult {
+            path: rel.to_string(),
+            removed_children,
+        })
+    }
+
+    /// Danh sách note trong thùng rác (mới nhất trước).
+    pub fn list_trash(&self) -> Result<Vec<TrashEntry>> {
+        let root = self.trash_root();
+        if !root.is_dir() {
+            return Ok(Vec::new());
+        }
+
+        let mut out: Vec<TrashEntry> = Vec::new();
+        for entry in std::fs::read_dir(&root)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let stamp = entry.file_name().to_string_lossy().to_string();
+            if stamp.starts_with('.') {
+                continue;
+            }
+            let deleted_at = stamp
+                .split('-')
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            let dir = entry.path();
+
+            let files = fs::list_markdown(&dir)?;
+            let all: std::collections::HashSet<String> = files.iter().cloned().collect();
+
+            for rel in files {
+                // Bỏ qua note con nằm trong thư mục cùng tên (đã tính là con của note cha).
+                let parts: Vec<&str> = rel.split('/').collect();
+                let mut is_child = false;
+                for i in 1..parts.len() {
+                    let parent_dir = parts[..i].join("/");
+                    if all.contains(&format!("{parent_dir}.md")) {
+                        is_child = true;
+                        break;
+                    }
+                }
+                if is_child {
+                    continue;
+                }
+
+                let (parent, file) = match rel.rsplit_once('/') {
+                    Some((p, n)) => (p.to_string(), n.to_string()),
+                    None => (String::new(), rel.clone()),
+                };
+                let stem = file
+                    .strip_suffix(".md")
+                    .or_else(|| file.strip_suffix(".MD"))
+                    .unwrap_or(&file)
+                    .to_string();
+                let child_dir = if parent.is_empty() {
+                    dir.join(&stem)
+                } else {
+                    dir.join(&parent).join(&stem)
+                };
+                let children = if child_dir.is_dir() {
+                    fs::list_markdown(&child_dir)?.len()
+                } else {
+                    0
+                };
+
+                out.push(TrashEntry {
+                    id: format!("{stamp}/{rel}"),
+                    path: rel,
+                    deleted_at,
+                    children,
+                });
+            }
+        }
+
+        out.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at).then(a.path.cmp(&b.path)));
+        Ok(out)
+    }
+
+    /// Khôi phục một mục trong thùng rác; trả về đường dẫn mới (có thể thêm `-2`).
+    pub fn restore_trash(&self, id: &str) -> Result<String> {
+        let (stamp, rel) = id
+            .split_once('/')
+            .ok_or_else(|| AppError::InvalidPath(id.to_string()))?;
+        if stamp.is_empty() || stamp.contains("..") {
+            return Err(AppError::InvalidPath(id.to_string()));
+        }
+        let rel = rel.trim_start_matches('/');
+        if rel.is_empty() || !rel.to_lowercase().ends_with(".md") {
+            return Err(AppError::InvalidInput("mục thùng rác không hợp lệ".into()));
+        }
+
+        let trash_dir = self.trash_root().join(stamp);
+        let src = fs::resolve_in_root(&trash_dir, rel)?;
+        if !src.is_file() {
+            return Err(AppError::NotFound(id.to_string()));
+        }
+
+        let (parent, file) = match rel.rsplit_once('/') {
+            Some((p, n)) => (p.to_string(), n.to_string()),
+            None => (String::new(), rel.to_string()),
+        };
+        let stem = file
+            .strip_suffix(".md")
+            .or_else(|| file.strip_suffix(".MD"))
+            .unwrap_or(&file)
+            .to_string();
+
+        // Chọn đích không trùng tên.
+        let mut new_file = file.clone();
+        let mut new_stem = stem.clone();
+        let mut suffix = 2;
+        loop {
+            let candidate = if parent.is_empty() {
+                new_file.clone()
+            } else {
+                format!("{parent}/{new_file}")
+            };
+            let dest = fs::resolve_in_root(&self.root, &candidate)?;
+            if !dest.exists() {
+                break;
+            }
+            new_file = format!("{stem}-{suffix}.md");
+            new_stem = format!("{stem}-{suffix}");
+            suffix += 1;
+            if suffix > 999 {
+                return Err(AppError::InvalidInput(
+                    "quá nhiều note cùng tên khi khôi phục".into(),
+                ));
+            }
+        }
+
+        let new_rel = if parent.is_empty() {
+            new_file.clone()
+        } else {
+            format!("{parent}/{new_file}")
+        };
+        let dest = fs::resolve_in_root(&self.root, &new_rel)?;
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+
+        let src_dir = if parent.is_empty() {
+            trash_dir.join(&stem)
+        } else {
+            trash_dir.join(&parent).join(&stem)
+        };
+        let dest_dir = if parent.is_empty() {
+            self.root().join(&new_stem)
+        } else {
+            self.root().join(&parent).join(&new_stem)
+        };
+        if src_dir.is_dir() && dest_dir.exists() {
+            return Err(AppError::InvalidInput(format!(
+                "đã có thư mục \"{new_stem}\" trong vault"
+            )));
+        }
+
+        std::fs::rename(&src, &dest)?;
+        if src_dir.is_dir() {
+            std::fs::rename(&src_dir, &dest_dir)?;
+        }
+
+        Ok(new_rel)
+    }
+
+    /// Xoá vĩnh viễn một mục trong thùng rác.
+    pub fn purge_trash(&self, id: &str) -> Result<()> {
+        let stamp = id
+            .split_once('/')
+            .map(|(s, _)| s)
+            .ok_or_else(|| AppError::InvalidPath(id.to_string()))?;
+        if stamp.is_empty() || stamp.contains("..") {
+            return Err(AppError::InvalidPath(id.to_string()));
+        }
+        let dir = self.trash_root().join(stamp);
+        if dir.is_dir() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        Ok(())
+    }
+
+    /// Dọn sạch thùng rác.
+    pub fn empty_trash(&self) -> Result<()> {
+        let dir = self.trash_root();
+        if dir.is_dir() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        Ok(())
     }
 
     /// Xoá note khỏi đĩa. Nếu có thư mục con cùng tên (Notion-style) thì xoá
@@ -1070,5 +1363,62 @@ mod create_note_tests {
             vault.delete_note("anh-em.txt"),
             Err(AppError::InvalidInput(_))
         ));
+    }
+
+    #[test]
+    fn trash_note_lists_and_restores_with_children() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+
+        let parent = vault.create_note("Cha", None).expect("tạo cha");
+        vault
+            .create_note("Con", Some(&parent.path))
+            .expect("tạo con");
+
+        let result = vault.trash_note(&parent.path).expect("trash");
+        assert_eq!(result.removed_children, 1);
+        assert!(!dir.path().join("cha.md").exists());
+        assert!(!dir.path().join("cha").exists());
+
+        let items = vault.list_trash().expect("list");
+        assert_eq!(items.len(), 1, "một mục thùng rác");
+        assert_eq!(items[0].path, "cha.md");
+        assert_eq!(items[0].children, 1);
+        assert!(dir.path().join(".trash").is_dir());
+
+        let restored = vault.restore_trash(&items[0].id).expect("restore");
+        assert_eq!(restored, "cha.md");
+        assert!(dir.path().join("cha.md").exists());
+        assert!(dir.path().join("cha").join("con.md").exists());
+        assert!(vault.list_trash().expect("list").is_empty());
+    }
+
+    #[test]
+    fn restore_trash_avoids_overwrite_and_purge_clears() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let vault = Vault::open(dir.path()).expect("open");
+
+        let note = vault.create_note("Trung", None).expect("tạo");
+        vault.trash_note(&note.path).expect("trash");
+        // Tạo note mới cùng tên để ép restore phải đổi tên.
+        vault.create_note("Trung", None).expect("tạo lại");
+
+        let items = vault.list_trash().expect("list");
+        let restored = vault.restore_trash(&items[0].id).expect("restore");
+        assert_eq!(restored, "trung-2.md");
+
+        // Purge: xoá vĩnh viễn.
+        let second = vault.create_note("Xoa", None).expect("tạo 2");
+        vault.trash_note(&second.path).expect("trash 2");
+        let items = vault.list_trash().expect("list");
+        assert_eq!(items.len(), 1);
+        vault.purge_trash(&items[0].id).expect("purge");
+        assert!(vault.list_trash().expect("list").is_empty());
+
+        let third = vault.create_note("Sach", None).expect("tạo 3");
+        vault.trash_note(&third.path).expect("trash 3");
+        vault.empty_trash().expect("empty");
+        assert!(vault.list_trash().expect("list").is_empty());
+        assert!(!dir.path().join(".trash").exists());
     }
 }

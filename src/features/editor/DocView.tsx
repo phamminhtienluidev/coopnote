@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { Code2, Eye, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Code2, Eye, List, Loader2, X } from "lucide-react";
 import type { Backlink, EditorChange, NoteDoc } from "@/lib/types";
 import { ipc } from "@/lib/ipc";
-import { Editor } from "./Editor";
+import { Editor, type EditorHandle } from "./Editor";
 import { PropsEditor } from "./PropsEditor";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
@@ -36,6 +36,29 @@ function SaveBadge({ state }: { state: SaveState }) {
       {text}
     </span>
   );
+}
+
+interface Heading {
+  level: number;
+  text: string;
+}
+
+/** Heading ngoài code fence — dùng cho panel mục lục. */
+function parseHeadings(markdown: string): Heading[] {
+  const out: Heading[] = [];
+  let inFence = false;
+  for (const line of markdown.split("\n")) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (!match) continue;
+    const text = (match[2] ?? "").trim();
+    if (text) out.push({ level: (match[1] ?? "#").length, text });
+  }
+  return out;
 }
 
 interface Props {
@@ -87,6 +110,58 @@ export function DocView({
   // → mở thẳng chế độ Nguồn (ADR-010), không để editor phá file.
   const [mode, setMode] = useState<"edit" | "source">("edit");
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
+  const [outlineOpen, setOutlineOpen] = useState(true);
+  const editorApi = useRef<EditorHandle | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findInfo, setFindInfo] = useState({ index: 0, total: 0 });
+
+  const headings = useMemo(() => (doc ? parseHeadings(doc.body) : []), [doc]);
+
+  /** Bấm mục lục → cuộn tới heading tương ứng trong editor (khớp lần xuất hiện thứ n). */
+  const jumpToHeading = (heading: Heading, occurrence: number) => {
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".coopnote-editor h1, .coopnote-editor h2, .coopnote-editor h3, .coopnote-editor h4, .coopnote-editor h5, .coopnote-editor h6",
+      ),
+    ).filter(
+      (el) => el.tagName === `H${heading.level}` && (el.textContent ?? "").trim() === heading.text,
+    );
+    const target = nodes[occurrence] ?? nodes[0];
+    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
+  const runFind = (query: string, forward = true) => {
+    const result = editorApi.current?.find(query, forward) ?? { index: 0, total: 0 };
+    setFindInfo(result);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!doc || mode !== "edit") return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setFindOpen(true);
+        window.setTimeout(() => {
+          document.querySelector<HTMLInputElement>(".find-bar input")?.select();
+        }, 0);
+      } else if (e.key === "Escape" && findOpen) {
+        setFindOpen(false);
+        editorApi.current?.clearFind();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [doc, mode, findOpen]);
+
+  useEffect(() => {
+    setFindOpen(false);
+    setFindQuery("");
+    setFindInfo({ index: 0, total: 0 });
+    editorApi.current?.clearFind();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.path]);
 
   useEffect(() => {
     if (!doc) return;
@@ -156,6 +231,7 @@ export function DocView({
   const entries = Object.entries(doc.props);
 
   return (
+    <div className="doc-shell">
     <article className="doc">
       <header className="mb-6">
         <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px]" style={{ color: "var(--muted-fg)" }}>
@@ -194,6 +270,18 @@ export function DocView({
             >
               <Code2 size={12} aria-hidden="true" />
               Nguồn
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ height: 24, padding: "0 8px", fontSize: 11.5 }}
+              aria-pressed={outlineOpen}
+              onClick={() => setOutlineOpen((v) => !v)}
+              title="Mục lục (heading của note)"
+              disabled={headings.length === 0}
+            >
+              <List size={12} aria-hidden="true" />
+              Mục lục
             </button>
           </div>
         </div>
@@ -255,8 +343,70 @@ export function DocView({
         ) : null}
       </header>
 
+      {findOpen && mode === "edit" ? (
+        <div className="find-bar" role="search">
+          <input
+            autoFocus
+            value={findQuery}
+            placeholder="Tìm trong ghi chú… (Enter: tiếp, Shift+Enter: lùi)"
+            aria-label="Tìm trong ghi chú"
+            onChange={(e) => {
+              setFindQuery(e.target.value);
+              runFind(e.target.value, true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                runFind(findQuery, !e.shiftKey);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setFindOpen(false);
+                editorApi.current?.clearFind();
+              }
+            }}
+          />
+          <span className="find-count">
+            {findQuery.trim() ? `${findInfo.index}/${findInfo.total}` : ""}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            data-size="icon"
+            style={{ width: 24, height: 24 }}
+            aria-label="Kết quả trước"
+            onClick={() => runFind(findQuery, false)}
+          >
+            <ChevronUp size={13} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-size="icon"
+            style={{ width: 24, height: 24 }}
+            aria-label="Kết quả sau"
+            onClick={() => runFind(findQuery, true)}
+          >
+            <ChevronDown size={13} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-size="icon"
+            style={{ width: 24, height: 24 }}
+            aria-label="Đóng tìm kiếm"
+            onClick={() => {
+              setFindOpen(false);
+              editorApi.current?.clearFind();
+            }}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
       {mode === "edit" ? (
         <Editor
+          ref={editorApi}
           noteId={doc.id}
           reloadKey={doc.updatedAt}
           body={doc.body}
@@ -300,5 +450,34 @@ export function DocView({
         </section>
       ) : null}
     </article>
+
+    {outlineOpen && headings.length > 0 ? (
+      <aside className="doc-outline" aria-label="Mục lục">
+        <div className="props-title">Mục lục</div>
+        {headings.map((heading, index) => {
+          // Đếm lần xuất hiện trước đó để phân biệt heading trùng tên.
+          let occurrence = 0;
+          for (let i = 0; i < index; i += 1) {
+            const prev = headings[i];
+            if (prev && prev.text === heading.text && prev.level === heading.level) {
+              occurrence += 1;
+            }
+          }
+          return (
+            <button
+              key={`${heading.level}-${heading.text}-${index}`}
+              type="button"
+              className="outline-item"
+              data-level={heading.level}
+              onClick={() => jumpToHeading(heading, occurrence)}
+              title={heading.text}
+            >
+              {heading.text}
+            </button>
+          );
+        })}
+      </aside>
+    ) : null}
+    </div>
   );
 }

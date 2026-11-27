@@ -228,6 +228,18 @@ export interface SaveResult {
   hash: string;
 }
 
+export interface TagCount {
+  tag: string;
+  count: number;
+}
+
+export interface TrashEntry {
+  id: string;
+  path: string;
+  deletedAt: number;
+  children: number;
+}
+
 export interface DeleteResult {
   path: string;
   removedChildren: number;

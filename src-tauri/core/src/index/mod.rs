@@ -88,6 +88,14 @@ pub struct Backlink {
     pub title: String,
 }
 
+/// Thẻ kèm số note đang dùng.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagCount {
+    pub tag: String,
+    pub count: usize,
+}
+
 /// Một link `[[...]]` ghi trong note, đã thử resolve sang note đích.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -852,6 +860,81 @@ impl Index {
 
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(db_err)
+    }
+
+    /// Đếm số note cho mỗi thẻ (prop `tags`), không phân biệt hoa/thường.
+    pub fn tags(&self) -> Result<Vec<TagCount>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT value FROM props WHERE key = 'tags'")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(db_err)?;
+
+        let mut order: Vec<String> = Vec::new();
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for value in rows {
+            let value = value.map_err(db_err)?;
+            for part in value.split(',') {
+                let tag = part.trim();
+                if tag.is_empty() {
+                    continue;
+                }
+                let key = tag.to_lowercase();
+                if !counts.contains_key(&key) {
+                    order.push(key.clone());
+                }
+                *counts.entry(key).or_insert(0) += 1;
+            }
+        }
+
+        let mut out: Vec<(String, usize)> = order
+            .into_iter()
+            .map(|key| {
+                let count = counts.get(&key).copied().unwrap_or(0);
+                TagCount { tag: key, count }
+            })
+            .collect();
+        out.sort_by(|a, b| b.count.cmp(&a.count).then(a.tag.cmp(&b.tag)));
+        Ok(out)
+    }
+
+    /// Các note có thẻ `tag` (không phân biệt hoa/thường).
+    pub fn notes_with_tag(&self, tag: &str) -> Result<Vec<Backlink>> {
+        let needle = tag.trim().to_lowercase();
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT n.id, n.path, n.title, p.value
+                   FROM props p
+                   JOIN notes n ON n.id = p.note_id
+                  WHERE p.key = 'tags'
+                  ORDER BY n.title COLLATE NOCASE",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(db_err)?;
+
+        let mut out: Vec<Backlink> = Vec::new();
+        for item in rows {
+            let (id, path, title, value) = item.map_err(db_err)?;
+            let has = value
+                .split(',')
+                .any(|part| part.trim().to_lowercase() == needle);
+            if has {
+                out.push(Backlink { id, path, title });
+            }
+        }
+        Ok(out)
     }
 
     /// Link trỏ tới note chưa tồn tại (để UI gợi ý tạo file).

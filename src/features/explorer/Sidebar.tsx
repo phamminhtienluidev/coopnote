@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FileText, Folder, FolderOpen, Plus, Search } from "lucide-react";
-import type { TreeNode } from "@/lib/types";
+import { ChevronRight, FileText, Folder, FolderOpen, Plus, Search, Trash2 } from "lucide-react";
+import type { TagCount, TreeNode } from "@/lib/types";
 import clsx from "clsx";
 
 interface SidebarProps {
@@ -17,6 +17,12 @@ interface SidebarProps {
   onRename: (path: string, title: string) => void;
   /** Xoá note; `childCount` để cảnh báo số note con sẽ mất theo. */
   onDelete: (path: string, name: string, childCount: number) => void;
+  /** Thẻ trong vault + số note. */
+  tags: TagCount[];
+  /** Bấm thẻ → xem các note có thẻ đó. */
+  onOpenTag: (tag: string) => void;
+  /** Mở thùng rác. */
+  onOpenTrash: () => void;
   /** Mở hộp chọn để chèn [[liên kết]] vào note này. */
   onInsertLink: (path: string, name: string) => void;
 }
@@ -40,6 +46,9 @@ export function Sidebar({
   onRename,
   onDelete,
   onInsertLink,
+  onOpenTrash,
+  tags,
+  onOpenTag,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [menu, setMenu] = useState<{
@@ -228,12 +237,42 @@ export function Sidebar({
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="Cây ghi chú">
         <div className="section-label pt-2 pb-1">Vault</div>
         {renderNodes(tree, 0)}
+
+        {tags.length > 0 ? (
+          <>
+            <div className="section-label pt-3 pb-1">Thẻ</div>
+            <div className="tag-list">
+              {tags.map((item) => (
+                <button
+                  key={item.tag}
+                  type="button"
+                  className="tag-pill"
+                  onClick={() => onOpenTag(item.tag)}
+                  title={`${item.count} ghi chú có thẻ ${item.tag}`}
+                >
+                  {item.tag}
+                  <span style={{ opacity: 0.6, marginLeft: 4 }}>{item.count}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
       </nav>
 
       <div
         className="shrink-0 border-t px-3 py-2 font-mono text-[10px] leading-relaxed"
         style={{ color: "var(--muted-fg)" }}
       >
+        <button
+          type="button"
+          className="prop-add"
+          style={{ marginBottom: 4, paddingLeft: 0 }}
+          onClick={onOpenTrash}
+          title="Các note đã xoá — khôi phục được"
+        >
+          <Trash2 size={11} aria-hidden="true" />
+          <span>Thùng rác</span>
+        </button>
         <div>Markdown là nguồn sự thật</div>
         <div>Index dựng lại được bất cứ lúc nào</div>
       </div>

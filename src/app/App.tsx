@@ -10,6 +10,7 @@ import { StatusBar } from "@/features/sync/StatusBar";
 import { TableView } from "@/features/table/TableView";
 import { KanbanView } from "@/features/kanban/KanbanView";
 import { LinkTree } from "@/features/links/LinkTree";
+import { TrashPanel } from "@/features/explorer/TrashPanel";
 import { HistoryPanel } from "@/features/git/HistoryPanel";
 import { AuthGate } from "@/features/auth/AuthGate";
 import { TeamPanel } from "@/features/team/TeamPanel";
@@ -23,7 +24,9 @@ import type {
   EditorChange,
   GitStatus,
   NoteDoc,
+  Backlink,
   SyncStatus,
+  TagCount,
   TreeNode,
   VaultInfo,
 } from "@/lib/types";
@@ -106,6 +109,13 @@ export function App() {
   const [linkTarget, setLinkTarget] = useState<{ path: string; name: string } | null>(null);
   const [linkQuery, setLinkQuery] = useState("");
 
+  /** Hộp thùng rác. */
+  const [trashOpen, setTrashOpen] = useState(false);
+
+  /** Thẻ trong vault (để lọc ở sidebar). */
+  const [tagList, setTagList] = useState<TagCount[]>([]);
+  const [tagOpen, setTagOpen] = useState<{ tag: string; notes: Backlink[] } | null>(null);
+
   /** Thông báo ngắn "bản mới từ <ai>" khi server báo có push. */
   const [pushNotice, setPushNotice] = useState<string | null>(null);
   const pushNoticeTimer = useRef<number | undefined>(undefined);
@@ -187,6 +197,7 @@ export function App() {
     try {
       const t = await ipc.vaultTree();
       setTree(t);
+      setTagList(await ipc.tags().catch(() => []));
     } catch {
       /* vault đang đóng hoặc index chưa sẵn sàng */
     }
@@ -743,6 +754,15 @@ export function App() {
     [activePath, view, flush],
   );
 
+  /** Mở danh sách note của một thẻ. */
+  const openTag = useCallback(async (tag: string) => {
+    try {
+      setTagOpen({ tag, notes: await ipc.notesByTag(tag) });
+    } catch (err) {
+      setSaveError(errInfo(err).message);
+    }
+  }, []);
+
   /** Tập tên note đang có — chip [[...]] không khớp sẽ hiện nét đứt. */
   const knownLinks = useMemo(() => {
     const set = new Set<string>();
@@ -1104,6 +1124,9 @@ export function App() {
           onRename={(path, title) => setRenameTarget({ path, title })}
           onDelete={(path, name, childCount) => setDeleteTarget({ path, name, childCount })}
           onInsertLink={(path, name) => setLinkTarget({ path, name })}
+          onOpenTrash={() => setTrashOpen(true)}
+          tags={tagList}
+          onOpenTag={(tag) => void openTag(tag)}
         />
 
         <main className="workspace" id="main-doc" aria-label="Nội dung ghi chú">
@@ -1360,6 +1383,78 @@ export function App() {
         </div>
       ) : null}
 
+      {tagOpen ? (
+        <div
+          className="palette-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setTagOpen(null);
+          }}
+        >
+          <div
+            className="palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Ghi chú có thẻ ${tagOpen.tag}`}
+            style={{ width: 520, padding: 12 }}
+          >
+            <h2 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+              Thẻ: {tagOpen.tag} ({tagOpen.notes.length})
+            </h2>
+            <div
+              style={{
+                maxHeight: 320,
+                overflowY: "auto",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--r-sm)",
+                padding: 4,
+              }}
+            >
+              {tagOpen.notes.length === 0 ? (
+                <div className="row" style={{ cursor: "default" }}>
+                  <span style={{ fontSize: 12, color: "var(--muted-fg)" }}>Không có ghi chú.</span>
+                </div>
+              ) : (
+                tagOpen.notes.map((note) => (
+                  <button
+                    key={note.path}
+                    type="button"
+                    className="row w-full"
+                    style={{ height: 30 }}
+                    onClick={() => {
+                      setTagOpen(null);
+                      openNote(note.path);
+                    }}
+                  >
+                    <FileText size={13} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{note.title}</span>
+                    <span
+                      className="truncate"
+                      style={{ marginLeft: "auto", fontSize: 10, color: "var(--muted-fg)" }}
+                    >
+                      {note.path}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+            <div className="mt-2 flex justify-end">
+              <button type="button" className="btn" onClick={() => setTagOpen(null)}>
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <TrashPanel
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        onRestored={(path) => {
+          void refreshTree();
+          void openNote(path);
+        }}
+      />
+
       {linkTarget ? (
         <div
           className="palette-backdrop"
@@ -1466,7 +1561,7 @@ export function App() {
               Xoá "{deleteTarget.name}"?
             </h2>
             <p style={{ fontSize: 12, color: "var(--muted-fg)", lineHeight: 1.6 }}>
-              File sẽ bị xoá khỏi đĩa. Không thể hoàn tác trong app
+              File sẽ được chuyển vào thùng rác (.trash/), khôi phục được
               {deleteTarget.childCount > 0
                 ? ", và " + deleteTarget.childCount + " ghi chú con bên trong cũng bị xoá theo."
                 : "."}

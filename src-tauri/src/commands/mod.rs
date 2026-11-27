@@ -6,11 +6,12 @@ use coopnote_core::auth::api::{
 };
 use coopnote_core::error::{AppError, Result};
 use coopnote_core::git::{CommitInfo, GitRepo};
-use coopnote_core::index::{Backlink, Index, OutLink, Page, SearchHitRow, SyncStats};
+use coopnote_core::index::{Backlink, Index, OutLink, Page, SearchHitRow, SyncStats, TagCount};
 use coopnote_core::markdown;
 use coopnote_core::vault::watch::VaultWatcher;
 use coopnote_core::vault::{
-    fs as vault_fs, tree_from_paths, DeleteResult, NoteDoc, SaveResult, TreeNode, Vault, VaultInfo,
+    fs as vault_fs, tree_from_paths, DeleteResult, NoteDoc, SaveResult, TrashEntry, TreeNode,
+    Vault, VaultInfo,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -293,7 +294,7 @@ pub fn note_rename(state: State<'_, AppState>, path: String, title: String) -> R
     Ok(doc)
 }
 
-/// Xoá note khỏi đĩa (kèm note con trong thư mục cùng tên).
+/// Chuyển note (kèm note con) vào thùng rác `.trash/` — khôi phục được.
 ///
 /// Không thể hoàn tác trong app; Git (nếu đã commit) là lưới an toàn duy nhất.
 #[tauri::command]
@@ -304,7 +305,7 @@ pub fn note_delete(state: State<'_, AppState>, path: String) -> Result<DeleteRes
         .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
     let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
 
-    let result = vault.delete_note(&path)?;
+    let result = vault.trash_note(&path)?;
 
     if let Ok(mut index_guard) = state.index.lock() {
         if let Some(index) = index_guard.as_mut() {
@@ -373,6 +374,60 @@ pub fn note_remove_prop(
     }
 
     Ok(result)
+}
+
+#[tauri::command]
+pub fn trash_list(state: State<'_, AppState>) -> Result<Vec<TrashEntry>> {
+    with_vault(&state, |v| v.list_trash())
+}
+
+/// Khôi phục một mục trong thùng rác; trả về đường dẫn mới.
+#[tauri::command]
+pub fn trash_restore(state: State<'_, AppState>, id: String) -> Result<String> {
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+
+    let restored = vault.restore_trash(&id)?;
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            let _ = index.sync(vault);
+        }
+    }
+    Ok(restored)
+}
+
+#[tauri::command]
+pub fn trash_purge(state: State<'_, AppState>, id: String) -> Result<()> {
+    with_vault(&state, |v| v.purge_trash(&id))
+}
+
+#[tauri::command]
+pub fn trash_empty(state: State<'_, AppState>) -> Result<()> {
+    with_vault(&state, |v| v.empty_trash())
+}
+
+#[tauri::command]
+pub fn tag_index(state: State<'_, AppState>) -> Result<Vec<TagCount>> {
+    let guard = state
+        .index
+        .lock()
+        .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
+    let index = guard.as_ref().ok_or(AppError::NoVault)?;
+    index.tags()
+}
+
+/// Các note có thẻ này.
+#[tauri::command]
+pub fn notes_by_tag(state: State<'_, AppState>, tag: String) -> Result<Vec<Backlink>> {
+    let guard = state
+        .index
+        .lock()
+        .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
+    let index = guard.as_ref().ok_or(AppError::NoVault)?;
+    index.notes_with_tag(&tag)
 }
 
 /// Dữ liệu Table/Kanban: phân trang + lọc theo status.

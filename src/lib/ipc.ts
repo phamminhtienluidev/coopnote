@@ -16,6 +16,8 @@ import type {
   Backlink,
   OutLink,
   DeleteResult,
+  TagCount,
+  TrashEntry,
   CommitInfo,
   GitStatus,
   IndexStatus,
@@ -115,6 +117,32 @@ export const ipc = {
     return isTauri()
       ? invoke("note_delete", { path })
       : Promise.resolve({ path, removedChildren: 0 });
+  },
+
+  /** Danh sách thẻ + số note dùng thẻ. */
+  tags(): Promise<TagCount[]> {
+    return isTauri() ? invoke("tag_index") : Promise.resolve([]);
+  },
+
+  notesByTag(tag: string): Promise<Backlink[]> {
+    return isTauri() ? invoke("notes_by_tag", { tag }) : Promise.resolve([]);
+  },
+
+  trashList(): Promise<TrashEntry[]> {
+    return isTauri() ? invoke("trash_list") : Promise.resolve([]);
+  },
+
+  /** Khôi phục; trả về đường dẫn mới (có thể thêm -2 nếu trùng tên). */
+  trashRestore(id: string): Promise<string> {
+    return isTauri() ? invoke("trash_restore", { id }) : Promise.resolve("");
+  },
+
+  trashPurge(id: string): Promise<void> {
+    return isTauri() ? invoke("trash_purge", { id }) : Promise.resolve();
+  },
+
+  trashEmpty(): Promise<void> {
+    return isTauri() ? invoke("trash_empty") : Promise.resolve();
   },
 
   noteSave(path: string, note: NoteUpdate): Promise<SaveResult> {
