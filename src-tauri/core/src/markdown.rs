@@ -152,9 +152,7 @@ pub fn editor_gaps(md: &str) -> Vec<String> {
 
 fn collect_gaps<'a>(node: &'a AstNode<'a>, gaps: &mut std::collections::BTreeSet<&'static str>) {
     match node.data.borrow().value {
-        NodeValue::Table(_) | NodeValue::TableRow(_) | NodeValue::TableCell => {
-            gaps.insert("table");
-        }
+        // Bảng đã sửa được trong editor (TipTap Table).
         NodeValue::Image(_) => {
             gaps.insert("image");
         }
@@ -283,9 +281,12 @@ mod tests {
     }
 
     #[test]
-    fn editor_gaps_detects_table_and_html_and_footnote() {
+    fn editor_gaps_allows_tables_but_detects_html_and_footnote() {
         let table = "| a | b |\n|---|---|\n| 1 | 2 |\n";
-        assert_eq!(editor_gaps(table), vec!["table".to_string()]);
+        assert!(
+            editor_gaps(table).is_empty(),
+            "bảng đã sửa được trong editor nên không còn là gap"
+        );
 
         let html = "<div>x</div>\n\nNội dung[^1]\n\n[^1]: chú thích\n";
         let gaps = editor_gaps(html);

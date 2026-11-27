@@ -116,8 +116,14 @@ export function DocView({
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [findInfo, setFindInfo] = useState({ index: 0, total: 0 });
+  /** Tên ảnh → path trong vault, cho embed kiểu Obsidian ![[ảnh.png]]. */
+  const [embeds, setEmbeds] = useState<Record<string, string>>({});
 
   const headings = useMemo(() => (doc ? parseHeadings(doc.body) : []), [doc]);
+  const wordCount = useMemo(
+    () => (doc ? doc.body.trim().split(/\s+/).filter(Boolean).length : 0),
+    [doc],
+  );
 
   /** Bấm mục lục → cuộn tới heading tương ứng trong editor (khớp lần xuất hiện thứ n). */
   const jumpToHeading = (heading: Heading, occurrence: number) => {
@@ -155,6 +161,38 @@ export function DocView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [doc, mode, findOpen]);
+
+  useEffect(() => {
+    if (!doc) {
+      setEmbeds({});
+      return;
+    }
+    const names = Array.from(doc.body.matchAll(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)).map(
+      (m) => (m[1] ?? "").trim(),
+    );
+    const unique = Array.from(new Set(names)).filter((name) =>
+      /\.(png|jpe?g|gif|svg|webp)$/i.test(name),
+    );
+    if (unique.length === 0) {
+      setEmbeds({});
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const pairs = await Promise.all(
+        unique.map(async (name) => [name, await ipc.assetFind(name).catch(() => null)] as const),
+      );
+      if (cancelled) return;
+      const map: Record<string, string> = {};
+      for (const [name, rel] of pairs) {
+        if (rel) map[name] = rel;
+      }
+      setEmbeds(map);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doc?.path, doc?.updatedAt]);
 
   useEffect(() => {
     setFindOpen(false);
@@ -238,6 +276,8 @@ export function DocView({
       <header className="mb-6">
         <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px]" style={{ color: "var(--muted-fg)" }}>
           <span className="truncate">{doc.path}</span>
+          <span aria-hidden="true">·</span>
+          <span>{wordCount} từ</span>
           <span aria-hidden="true">·</span>
           <SaveBadge state={saveState} />
         </div>
@@ -426,6 +466,7 @@ export function DocView({
           onChange={(html) => onChange({ kind: "html", value: html })}
           resolveAsset={resolveAsset}
           knownLinks={knownLinks}
+          embeds={embeds}
           onOpenWiki={onOpenWiki}
         />
       ) : mode === "preview" ? (
@@ -438,7 +479,7 @@ export function DocView({
             onOpenWiki?.(chip.getAttribute("data-wiki") ?? "");
           }}
           dangerouslySetInnerHTML={{
-            __html: sanitizeHtml(mdToHtml(doc.body, resolveAsset, knownLinks)),
+            __html: sanitizeHtml(mdToHtml(doc.body, resolveAsset, knownLinks, embeds)),
           }}
         />
       ) : (

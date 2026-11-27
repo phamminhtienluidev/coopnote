@@ -294,6 +294,24 @@ pub fn note_rename(state: State<'_, AppState>, path: String, title: String) -> R
     Ok(doc)
 }
 
+/// Nhân bản note (nội dung y nguyên).
+#[tauri::command]
+pub fn note_duplicate(state: State<'_, AppState>, path: String) -> Result<NoteDoc> {
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+
+    let doc = vault.duplicate_note(&path)?;
+    if let Ok(mut index_guard) = state.index.lock() {
+        if let Some(index) = index_guard.as_mut() {
+            let _ = index.sync_one(vault, &doc.path);
+        }
+    }
+    Ok(doc)
+}
+
 /// Chuyển note (kèm note con) vào thùng rác `.trash/` — khôi phục được.
 ///
 /// Không thể hoàn tác trong app; Git (nếu đã commit) là lưới an toàn duy nhất.
@@ -428,6 +446,12 @@ pub fn notes_by_tag(state: State<'_, AppState>, tag: String) -> Result<Vec<Backl
         .map_err(|_| AppError::Unsupported("index state bị poison".into()))?;
     let index = guard.as_ref().ok_or(AppError::NoVault)?;
     index.notes_with_tag(&tag)
+}
+
+/// Tìm file trong vault theo tên (embed `![[ảnh.png]]`).
+#[tauri::command]
+pub fn asset_find(state: State<'_, AppState>, name: String) -> Result<Option<String>> {
+    with_vault(&state, |v| v.find_asset(&name))
 }
 
 /// Dữ liệu Table/Kanban: phân trang + lọc theo status.

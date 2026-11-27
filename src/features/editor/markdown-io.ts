@@ -90,6 +90,8 @@ function normalizeTaskLists(root: ParentNode) {
  * đồng thời ghi lại `data-rel` để khi lưu trả về đúng đường dẫn tương đối.
  */
 const WIKI_RE = /\[\[([^[\]]+)\]\]/g;
+const EMBED_RE = /!\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g;
+const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp)$/i;
 
 function isKnownTarget(target: string, known?: Set<string>): boolean {
   if (!known) return true;
@@ -101,6 +103,74 @@ function isKnownTarget(target: string, known?: Set<string>): boolean {
  * [[Tên note]] -> <span data-wiki="Tên note">Tên note</span> để editor hiển thị
  * chip gọn thay vì nguyên dấu ngoặc. Bỏ qua code/pre (giữ nguyên văn).
  */
+/** Embed ảnh kiểu Obsidian: ![[ảnh.png]] -> <img> nếu tìm được file trong vault. */
+function decorateEmbeds(
+  root: ParentNode,
+  embeds: Record<string, string> | undefined,
+  resolveAsset?: (rel: string) => string,
+) {
+  if (!embeds) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (node.nodeValue?.includes("![[")) texts.push(node);
+  }
+
+  for (const text of texts) {
+    const parent = text.parentElement;
+    if (!parent || parent.closest("code, pre")) continue;
+
+    const value = text.nodeValue ?? "";
+    EMBED_RE.lastIndex = 0;
+    let last = 0;
+    let match: RegExpExecArray | null;
+    let fragment: DocumentFragment | null = null;
+
+    while ((match = EMBED_RE.exec(value)) !== null) {
+      const name = (match[1] ?? "").trim();
+      if (!name || !IMAGE_EXT.test(name)) continue;
+      const rel = embeds[name];
+      if (!rel) continue;
+
+      fragment ??= document.createDocumentFragment();
+      if (match.index > last) {
+        fragment.appendChild(document.createTextNode(value.slice(last, match.index)));
+      }
+      const img = document.createElement("img");
+      img.setAttribute("src", resolveAsset ? resolveAsset(rel) : rel);
+      img.setAttribute("data-rel", rel);
+      img.setAttribute("alt", (match[2] ?? name).trim());
+      fragment.appendChild(img);
+      last = match.index + match[0].length;
+    }
+
+    if (!fragment) continue;
+    if (last < value.length) fragment.appendChild(document.createTextNode(value.slice(last)));
+    text.replaceWith(fragment);
+  }
+}
+
+const CALLOUT_TONES = new Set(["note", "info", "tip", "success", "warning", "danger", "error", "quote"]);
+
+/** Obsidian callout: > [!note] Tiêu đề -> blockquote có data-callout (bỏ marker). */
+function decorateCallouts(root: ParentNode) {
+  for (const quote of Array.from(root.querySelectorAll("blockquote"))) {
+    const first = quote.querySelector("p");
+    if (!first) continue;
+    const text = first.textContent ?? "";
+    const match = /^\s*\[!([a-zA-Z]+)\][+-]?\s*/.exec(text);
+    if (!match) continue;
+
+    const kind = (match[1] ?? "note").toLowerCase();
+    const node = first.firstChild;
+    if (node && node.nodeType === Node.TEXT_NODE) {
+      node.nodeValue = (node.nodeValue ?? "").replace(match[0], "");
+    }
+    quote.setAttribute("data-callout", CALLOUT_TONES.has(kind) ? kind : "note");
+  }
+}
+
 function decorateWikiLinks(root: ParentNode, known?: Set<string>) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
@@ -124,6 +194,7 @@ function decorateWikiLinks(root: ParentNode, known?: Set<string>) {
       if (match.index > last) {
         fragment.appendChild(document.createTextNode(value.slice(last, match.index)));
       }
+      if (match.index > 0 && value[match.index - 1] === "!") continue;
       const target = (match[1] ?? "").trim();
       if (!target) continue;
       const span = document.createElement("span");
@@ -145,12 +216,15 @@ export function mdToHtml(
   md: string,
   resolveAsset?: (rel: string) => string,
   knownLinks?: Set<string>,
+  embeds?: Record<string, string>,
 ): string {
   const html = marked.parse(md, { async: false }) as string;
   const template = document.createElement("template");
   template.innerHTML = html;
 
   normalizeTaskLists(template.content);
+  decorateEmbeds(template.content, embeds, resolveAsset);
+  decorateCallouts(template.content);
   decorateWikiLinks(template.content, knownLinks);
 
   if (resolveAsset) {
@@ -252,6 +326,21 @@ export function sanitizeHtml(html: string): string {
 
   return template.innerHTML;
 }
+
+// Ô bảng: TipTap bọc nội dung trong <p> nên content có xuống dòng — gộp lại
+// và thoát dấu | để bảng không vỡ khi lưu.
+turndown.addRule("coopnoteTableCell", {
+  filter: ["th", "td"],
+  replacement: (content, node) => {
+    const index = Array.prototype.indexOf.call(node.parentNode?.childNodes ?? [], node);
+    const prefix = index === 0 ? "| " : " ";
+    const text = content
+      .replace(/\s*\n+\s*/g, " ")
+      .trim()
+      .replace(/\|/g, "\\|");
+    return prefix + text + " |";
+  },
+});
 
 export function htmlToMd(html: string): string {
   const md = turndown.turndown(html);

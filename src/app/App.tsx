@@ -577,6 +577,24 @@ export function App() {
     }
   }, [renameTarget, refreshTree, ensureTab]);
 
+  /** Nhân bản note rồi mở bản sao. */
+  const duplicateNote = useCallback(
+    async (path: string) => {
+      try {
+        await flush();
+        const copy = await ipc.noteDuplicate(path);
+        ensureTab(copy.path);
+        setActivePath(copy.path);
+        setView("doc");
+        await refreshTree();
+        setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
+      } catch (err) {
+        setSaveError(errInfo(err).message);
+      }
+    },
+    [flush, ensureTab, refreshTree],
+  );
+
   /** Xoá note khỏi đĩa (kèm note con). Nếu đang mở chính nó thì đóng editor. */
   const submitDelete = useCallback(async () => {
     const target = deleteTarget;
@@ -1135,6 +1153,7 @@ export function App() {
           onDelete={(path, name, childCount) => setDeleteTarget({ path, name, childCount })}
           onInsertLink={(path, name) => setLinkTarget({ path, name })}
           onOpenTrash={() => setTrashOpen(true)}
+          onDuplicate={(path) => void duplicateNote(path)}
           tags={tagList}
           onOpenTag={(tag) => void openTag(tag)}
         />

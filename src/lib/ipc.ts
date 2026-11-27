@@ -112,6 +112,13 @@ export const ipc = {
       : Promise.resolve({ ...mockCreateNote(title), path });
   },
 
+  /** Nhân bản note (nội dung y nguyên). */
+  noteDuplicate(path: string): Promise<NoteDoc> {
+    return isTauri()
+      ? invoke("note_duplicate", { path })
+      : Promise.resolve(mockCreateNote("Bản sao"));
+  },
+
   /** Xoá note khỏi đĩa (kèm note con trong thư mục cùng tên). */
   noteDelete(path: string): Promise<DeleteResult> {
     return isTauri()
@@ -120,6 +127,11 @@ export const ipc = {
   },
 
   /** Danh sách thẻ + số note dùng thẻ. */
+  /** Tìm file trong vault theo tên (embed ![[ảnh.png]]). */
+  assetFind(name: string): Promise<string | null> {
+    return isTauri() ? invoke("asset_find", { name }) : Promise.resolve(null);
+  },
+
   tags(): Promise<TagCount[]> {
     return isTauri() ? invoke("tag_index") : Promise.resolve([]);
   },

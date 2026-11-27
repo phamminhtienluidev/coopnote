@@ -11,6 +11,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import BaseImage from "@tiptap/extension-image";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { ipc, isTauri } from "@/lib/ipc";
@@ -64,6 +65,8 @@ interface Props {
   onChange: (html: string) => void;
   /** Tên note đang tồn tại (chữ thường) — để tô khác link gãy. */
   knownLinks?: Set<string>;
+  /** Tên file → đường dẫn trong vault (embed ảnh ![[...]]). */
+  embeds?: Record<string, string>;
   /** Bấm vào chip [[...]] → mở note đích. */
   onOpenWiki?: (target: string) => void;
   /** `.assets/…` → URL hiển thị được trong webview (Tauri asset protocol). */
@@ -88,6 +91,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
   onChange,
   resolveAsset,
   knownLinks,
+  embeds,
   onOpenWiki,
 }: Props, ref) {
   const editorRef = useRef<TipTapEditor | null>(null);
@@ -157,10 +161,15 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
       // Checklist: "- [ ] việc" (GFM) ⇄ task item có tick bấm được.
       TaskList,
       TaskItem.configure({ nested: true }),
+      // Bảng Markdown: sửa ô trực tiếp, thêm/xoá dòng cột.
+      Table.configure({ resizable: false }),
+      TableRow,
+      TableHeader,
+      TableCell,
       Image.configure({ inline: false, allowBase64: false }),
       WikiLink,
     ],
-    content: mdToHtml(body, resolveAsset, knownLinks),
+    content: mdToHtml(body, resolveAsset, knownLinks, embeds),
     editorProps: {
       attributes: {
         class: "coopnote-editor",
@@ -281,7 +290,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
   // Mở note khác hoặc file đổi từ bên ngoài → nạp lại, không phát sinh update giả.
   useEffect(() => {
     if (!editor) return;
-    editor.commands.setContent(mdToHtml(body, resolveAsset, knownLinks), { emitUpdate: false });
+    editor.commands.setContent(mdToHtml(body, resolveAsset, knownLinks, embeds), { emitUpdate: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, noteId, reloadKey]);
 
@@ -320,6 +329,29 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
         <button type="button" className="btn" aria-pressed={editor.isActive("blockquote")} title="Trích dẫn" onClick={() => editor.chain().focus().toggleBlockquote().run()}>❝</button>
         <button type="button" className="btn" aria-pressed={editor.isActive("codeBlock")} title="Khối code" onClick={() => editor.chain().focus().toggleCodeBlock().run()}>{"{ }"}</button>
         <button type="button" className="btn" title="Đường kẻ" onClick={() => editor.chain().focus().setHorizontalRule().run()}>—</button>
+        <button
+          type="button"
+          className="btn"
+          title="Chèn bảng 3×3"
+          onClick={() =>
+            editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+          }
+        >
+          ▦
+        </button>
+        {editor.isActive("table") ? (
+          <>
+            <button type="button" className="btn" title="Thêm dòng" onClick={() => editor.chain().focus().addRowAfter().run()}>
+              +dòng
+            </button>
+            <button type="button" className="btn" title="Thêm cột" onClick={() => editor.chain().focus().addColumnAfter().run()}>
+              +cột
+            </button>
+            <button type="button" className="btn" title="Xoá bảng" onClick={() => editor.chain().focus().deleteTable().run()}>
+              ⊟
+            </button>
+          </>
+        ) : null}
 
         <span className="tb-sep" aria-hidden="true" />
 

@@ -21,6 +21,8 @@ interface SidebarProps {
   tags: TagCount[];
   /** Bấm thẻ → xem các note có thẻ đó. */
   onOpenTag: (tag: string) => void;
+  /** Nhân bản note. */
+  onDuplicate: (path: string) => void;
   /** Mở thùng rác. */
   onOpenTrash: () => void;
   /** Mở hộp chọn để chèn [[liên kết]] vào note này. */
@@ -47,6 +49,7 @@ export function Sidebar({
   onDelete,
   onInsertLink,
   onOpenTrash,
+  onDuplicate,
   tags,
   onOpenTag,
 }: SidebarProps) {
@@ -319,6 +322,16 @@ export function Sidebar({
             }}
           >
             Chèn liên kết…
+          </button>
+          <button
+            type="button"
+            className="row w-full"
+            onClick={() => {
+              onDuplicate(menu.path);
+              setMenu(null);
+            }}
+          >
+            Nhân bản
           </button>
           <div
             style={{ height: 1, margin: "4px 6px", background: "var(--border)" }}

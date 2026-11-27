@@ -410,6 +410,61 @@ impl Vault {
         })
     }
 
+    /// Tìm file bất kỳ trong vault theo **tên** (cho embed kiểu Obsidian `![[ảnh.png]]`).
+    ///
+    /// Ưu tiên file trong `_images/` hoặc `.assets/`. Bỏ qua `.git`, `.trash`.
+    pub fn find_asset(&self, name: &str) -> Result<Option<String>> {
+        let name = name.trim();
+        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
+            return Ok(None);
+        }
+        let wanted = name.to_lowercase();
+        let root = self.root();
+        let mut best: Option<(u8, String)> = None;
+        let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+
+        while let Some((dir, depth)) = stack.pop() {
+            if depth > 16 {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let file_type = match entry.file_type() {
+                    Ok(t) => t,
+                    Err(_) => continue,
+                };
+                let file_name = entry.file_name().to_string_lossy().to_string();
+                if file_type.is_dir() {
+                    if file_name.starts_with('.') {
+                        continue;
+                    }
+                    stack.push((entry.path(), depth + 1));
+                    continue;
+                }
+                if !file_type.is_file() || file_name.to_lowercase() != wanted {
+                    continue;
+                }
+                let Ok(rel) = entry.path().strip_prefix(root) else {
+                    continue;
+                };
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                let score = if rel.contains("_images/") || rel.contains(".assets/") {
+                    0
+                } else {
+                    1
+                };
+                match &best {
+                    Some((old, _)) if *old <= score => {}
+                    _ => best = Some((score, rel)),
+                }
+            }
+        }
+
+        Ok(best.map(|(_, rel)| rel))
+    }
+
     /// Danh sách note trong thùng rác (mới nhất trước).
     pub fn list_trash(&self) -> Result<Vec<TrashEntry>> {
         let root = self.trash_root();
@@ -595,6 +650,48 @@ impl Vault {
             std::fs::remove_dir_all(&dir)?;
         }
         Ok(())
+    }
+
+    /// Nhân bản một note (byte-identical, không copy note con), tên `<stem>-copy`.
+    pub fn duplicate_note(&self, rel: &str) -> Result<NoteDoc> {
+        let abs = fs::resolve_in_root(&self.root, rel)?;
+        if !abs.is_file() {
+            return Err(AppError::NotFound(rel.to_string()));
+        }
+        let bytes = std::fs::read(&abs)?;
+
+        let (parent, file) = match rel.rsplit_once('/') {
+            Some((p, n)) => (p.to_string(), n.to_string()),
+            None => (String::new(), rel.to_string()),
+        };
+        let stem = file
+            .strip_suffix(".md")
+            .or_else(|| file.strip_suffix(".MD"))
+            .unwrap_or(&file)
+            .to_string();
+        let base = if parent.is_empty() {
+            self.root().to_path_buf()
+        } else {
+            fs::resolve_in_root(&self.root, &parent)?
+        };
+
+        let mut new_file = format!("{stem}-copy.md");
+        let mut suffix = 2;
+        while base.join(&new_file).exists() {
+            if suffix > 999 {
+                return Err(AppError::InvalidInput("quá nhiều bản sao cùng tên".into()));
+            }
+            new_file = format!("{stem}-copy-{suffix}.md");
+            suffix += 1;
+        }
+
+        fs::atomic_write(&base.join(&new_file), &bytes)?;
+        let new_rel = if parent.is_empty() {
+            new_file
+        } else {
+            format!("{parent}/{new_file}")
+        };
+        self.read(&new_rel)
     }
 
     /// Xoá note khỏi đĩa. Nếu có thư mục con cùng tên (Notion-style) thì xoá
