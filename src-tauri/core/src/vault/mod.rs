@@ -436,17 +436,18 @@ impl Vault {
                     Err(_) => continue,
                 };
                 let file_name = entry.file_name().to_string_lossy().to_string();
+                let path = entry.path();
                 if file_type.is_dir() {
                     if file_name.starts_with('.') {
                         continue;
                     }
-                    stack.push((entry.path(), depth + 1));
+                    stack.push((path, depth + 1));
                     continue;
                 }
                 if !file_type.is_file() || file_name.to_lowercase() != wanted {
                     continue;
                 }
-                let Ok(rel) = entry.path().strip_prefix(root) else {
+                let Ok(rel) = path.strip_prefix(root) else {
                     continue;
                 };
                 let rel = rel.to_string_lossy().replace('\\', "/");
