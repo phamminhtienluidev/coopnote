@@ -16,13 +16,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Mặc định chỉ Windows (macOS tính ×10 phút). Thêm dòng khi thật sự cần.
         include:
           - os: windows-latest
             label: windows-x64
-          - os: macos-latest
-            label: macos-arm64
-          - os: ubuntu-22.04
-            label: linux-x64
+          # - os: macos-latest
+          #   label: macos-arm64
+          # - os: ubuntu-22.04
+          #   label: linux-x64
 
     steps:
       - uses: actions/checkout@v4

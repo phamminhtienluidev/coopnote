@@ -3,7 +3,17 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "design-system/**"
+      - "**/*.md"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "design-system/**"
+      - "**/*.md"
+  # Toàn bộ matrix chỉ chạy khi bấm tay (tiết kiệm phút Actions).
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -89,7 +99,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        # Push/PR: chỉ Ubuntu. Bấm tay: đủ 3 nền tảng.
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-22.04","windows-latest","macos-latest"]') || fromJSON('["ubuntu-22.04"]') }}
     defaults:
       run:
         working-directory: src-tauri
@@ -124,7 +135,9 @@ jobs:
       - name: test core
         run: cargo test -p coopnote-core --all-features
 
+      # Build app (Tauri) chỉ khi bấm tay: push đã có clippy + test core.
       - name: build app
+        if: github.event_name == 'workflow_dispatch'
         run: cargo build --workspace
 
   fixtures:
@@ -146,6 +159,7 @@ jobs:
 
   chaos:
     name: chaos (kill -9 + git fsck)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
     defaults:
       run:
