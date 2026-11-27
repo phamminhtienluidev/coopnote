@@ -32,12 +32,20 @@ APK là bản **debug** (ký bằng debug keystore) nên cài trực tiếp đư
 2. Chép APK sang máy, mở, cài
 3. Mở app → vault trống → dùng nút `+` để tạo ghi chú
 
+## Đồng bộ (chọn hướng A — Git trên máy)
+
+Quyết định: dùng lại lõi Git của desktop, không viết sync server mới.
+
+- Nút **Đồng bộ** trên thanh tab (chỉ mobile) mở SyncPanel: gắn repo team/cá nhân, kéo, đẩy
+- Quay lại app (visibilitychange/focus) → tự kiểm tra bản mới một lần, kéo nếu có
+- Kênh SSE vẫn mở khi app đang chạy; OS treo app thì không có push (giới hạn của mobile)
+- Xung đột: mở SyncPanel như desktop
+
 ## Chưa có
 
-- Git sync trên mobile (chưa quyết định: git2 trên Android hay sync qua backend)
-- Đăng nhập / team / invite trên mobile
-- Nhập–xuất vault (SAF/document picker)
-- iOS (cần Mac + Apple Developer để build lên máy thật)
+- Nhập–xuất vault (cần plugin fs/SAF: dialog Android trả URI, không phải đường dẫn file)
+- iOS (cần Mac + Apple Developer để build lên máy thật; chỉ scaffold được code)
+- Team/invite UI trên mobile (panel đang gắn ở status bar đã ẩn)
 - Kiểm thử trên thiết bị thật (touch, bàn phím ảo, app bị OS treo)
 
 ## Rủi ro đã biết

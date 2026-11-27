@@ -1,4 +1,4 @@
-import { Network, Plus, X } from "lucide-react";
+import { Cloud, Network, Plus, X } from "lucide-react";
 import clsx from "clsx";
 import type { ViewKind } from "./TopBar";
 
@@ -19,6 +19,8 @@ interface Props {
   onCloseTab: (id: string) => void;
   onNewTab: () => void;
   onShowLinks: () => void;
+  /** Mobile: mở panel đồng bộ (desktop đã có ở status bar). */
+  onOpenSync: () => void;
   onOpenNote: (path: string) => void;
 }
 
@@ -57,6 +59,7 @@ export function TabBar({
   onCloseTab,
   onNewTab,
   onShowLinks,
+  onOpenSync,
   onOpenNote,
 }: Props) {
   const items = crumbs(activePath, notePaths);
@@ -113,6 +116,16 @@ export function TabBar({
           title="Tab mới (Ctrl T)"
         >
           <Plus size={14} aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          className="btn tabbar-links mobile-only"
+          onClick={onOpenSync}
+          title="Đồng bộ (Git)"
+        >
+          <Cloud size={13} aria-hidden="true" />
+          <span>Đồng bộ</span>
         </button>
 
         <span className="tabbar-sep" aria-hidden="true" />

@@ -331,11 +331,26 @@ export function App() {
       }
     };
 
-    // Một lần duy nhất, chờ vault mở xong. KHÔNG setInterval.
+    // Một lần duy nhất khi mở vault. KHÔNG setInterval.
     const timer = window.setTimeout(() => void checkOnce(), AUTO_SYNC_FIRST_MS);
+
+    // Mobile: OS treo app khi xuống nền → không có push. Quay lại thì kiểm tra một lần.
+    let lastResume = 0;
+    const onResume = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastResume < 5_000) return;
+      lastResume = now;
+      void checkOnce();
+    };
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("focus", onResume);
+
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("focus", onResume);
     };
   }, [auth?.signedIn, syncConfigured, refreshGit]);
 
@@ -1218,6 +1233,7 @@ export function App() {
             onCloseTab={closeTab}
             onNewTab={newTab}
             onShowLinks={() => setView("links")}
+            onOpenSync={() => setSyncOpen(true)}
             onOpenNote={openNote}
           />
           <TopBar

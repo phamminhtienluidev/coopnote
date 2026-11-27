@@ -1708,3 +1708,10 @@ html[data-mobile="1"] .md-preview table {
 html[data-mobile="1"] .topbar-mobile-menu {
   display: inline-flex;
 }
+/* Chỉ hiện trên mobile */
+.mobile-only {
+  display: none !important;
+}
+html[data-mobile="1"] .mobile-only {
+  display: inline-flex !important;
+}
