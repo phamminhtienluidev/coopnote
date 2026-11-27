@@ -889,7 +889,7 @@ impl Index {
             }
         }
 
-        let mut out: Vec<(String, usize)> = order
+        let mut out: Vec<TagCount> = order
             .into_iter()
             .map(|key| {
                 let count = counts.get(&key).copied().unwrap_or(0);
