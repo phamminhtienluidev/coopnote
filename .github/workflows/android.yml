@@ -57,12 +57,7 @@ jobs:
       - name: Tạo project Android
         run: npx tauri android init --ci --skip-targets-install
 
-      # Backend test chạy trên LAN bằng http:// → Android chặn cleartext mặc định.
-      # Bản debug cho phép, bản phát hành phải dùng HTTPS.
-      - name: Cho phép HTTP LAN (chỉ debug)
-        run: |
-          MANIFEST=src-tauri/gen/android/app/src/main/AndroidManifest.xml
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
+      # Không sửa manifest: ureq dùng socket native nên không bị chặn cleartext.
 
       - name: Build APK (debug, arm64)
         run: npx tauri android build --apk --debug --target aarch64
