@@ -12,9 +12,9 @@ resolver = "2"
 
 [lib]
 name = "coopnote_lib"
-# Desktop chỉ cần rlib. "staticlib"/"cdylib" chỉ dùng cho mobile (iOS/Android);
-# MinGW ld không link nổi cdylib của Tauri ("export ordinal too large"), còn CI MSVC thì được.
-crate-type = ["rlib"]
+# "staticlib"/"cdylib" cần cho Android/iOS; rlib cho desktop và test.
+# (MinGW ld không link nổi cdylib của Tauri, nhưng CI Windows dùng MSVC.)
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

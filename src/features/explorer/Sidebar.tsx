@@ -205,7 +205,7 @@ export function Sidebar({
         </button>
         <button
           type="button"
-          className="btn"
+          className="btn desktop-only"
           data-size="icon"
           onClick={onOpenVault}
           aria-label="Mở thư mục khác"

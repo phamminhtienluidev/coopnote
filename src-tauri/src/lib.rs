@@ -3,6 +3,7 @@ pub mod state;
 
 use state::AppState;
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -14,7 +15,16 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("app.coopnote.desktop"));
-            app.manage(AppState::new(data_dir));
+            app.manage(AppState::new(data_dir.clone()));
+
+            // Mobile: vault cố định trong app data (OS không cho chọn thư mục tuỳ ý).
+            #[cfg(mobile)]
+            {
+                let state = app.state::<AppState>();
+                if let Err(err) = commands::vault_open_default(app.handle().clone(), state) {
+                    eprintln!("mở vault mobile thất bại: {err}");
+                }
+            }
 
             // Chế độ dev/automation: mở sẵn vault, khỏi phải bấm chọn thư mục.
             if let Ok(path) = std::env::var("COOPNOTE_DEV_VAULT") {
@@ -31,6 +41,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::vault_open,
+            commands::vault_open_default,
             commands::vault_info,
             commands::vault_tree,
             commands::index_status,

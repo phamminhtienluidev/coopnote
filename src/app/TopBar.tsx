@@ -41,7 +41,7 @@ export function TopBar({
       <div className="flex-1" />
 
       <div
-        className="flex items-center gap-0.5 rounded-[6px] border p-0.5"
+        className="desktop-only flex items-center gap-0.5 rounded-[6px] border p-0.5"
         style={{ borderColor: "var(--border)", background: "var(--card)" }}
         role="group"
         aria-label="Chế độ xem"
@@ -63,7 +63,7 @@ export function TopBar({
 
       <button
         type="button"
-        className="btn"
+        className="btn desktop-only"
         data-size="icon"
         onClick={onOpenSettings}
         aria-label="Cài đặt"

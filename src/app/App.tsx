@@ -32,6 +32,7 @@ import type {
 } from "@/lib/types";
 import { htmlToMd } from "@/features/editor/markdown-io";
 import { errInfo } from "@/lib/errors";
+import { isMobilePlatform } from "@/lib/platform";
 
 type Theme = "light" | "dark";
 
@@ -58,7 +59,7 @@ export function App() {
   const [doc, setDoc] = useState<NoteDoc | null>(null);
   const [loading, setLoading] = useState(false);
   const [activePath, setActivePath] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => !isMobilePlatform());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [sync, setSync] = useState<SyncStatus | null>(null);
@@ -142,6 +143,10 @@ export function App() {
   docRef.current = doc;
 
   useEffect(() => {
+    if (isMobilePlatform()) document.documentElement.dataset.mobile = "1";
+  }, []);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("coopnote:theme", theme);
   }, [theme]);
@@ -176,10 +181,10 @@ export function App() {
   }, [refreshGit]);
 
   /** Mở một vault: nạp info, cây file, chọn note đầu tiên. */
-  const loadVault = useCallback(async (path: string) => {
-    const info = await ipc.vaultOpen(path);
+  const loadVault = useCallback(async (path?: string) => {
+    const info = path ? await ipc.vaultOpen(path) : await ipc.vaultOpenDefault();
     setVault(info);
-    localStorage.setItem("coopnote:vault", path);
+    localStorage.setItem("coopnote:vault", info.root);
 
     const t = await ipc.vaultTree();
     setTree(t);
@@ -205,6 +210,11 @@ export function App() {
 
   const openVault = useCallback(async () => {
     try {
+      if (isMobilePlatform()) {
+        await loadVault();
+        setSaveError(null);
+        return;
+      }
       const path = await pickVaultDirectory();
       if (!path) return;
       await loadVault(path);
@@ -246,6 +256,15 @@ export function App() {
       const s = await ipc.syncStatus().catch(() => null);
       if (cancelled) return;
       setSync(s);
+
+      if (isTauri() && isMobilePlatform()) {
+        try {
+          await loadVault();
+        } catch (err) {
+          setSaveError(errInfo(err).message);
+        }
+        return;
+      }
 
       const saved = localStorage.getItem("coopnote:vault");
       if (isTauri() && saved) {
@@ -797,6 +816,7 @@ export function App() {
       }
       setActivePath(path);
       setView("doc");
+      if (isMobilePlatform()) setSidebarOpen(false);
     },
     [activePath, view, flush],
   );

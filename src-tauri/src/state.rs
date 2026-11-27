@@ -79,6 +79,11 @@ pub struct AppState {
 impl AppState {
     pub fn new(app_data_dir: std::path::PathBuf) -> Self {
         // CI/headless không có Secret Service → cho phép tắt keyring khi dev.
+        // Mobile không có keyring/Secret Service → chỉ giữ token trong RAM.
+        #[cfg(mobile)]
+        let secrets: Box<dyn SecretStore> = Box::new(MemoryStore::new());
+
+        #[cfg(not(mobile))]
         let secrets: Box<dyn SecretStore> = if std::env::var("COOPNOTE_DISABLE_KEYRING").is_ok() {
             Box::new(MemoryStore::new())
         } else {

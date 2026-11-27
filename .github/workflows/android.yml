@@ -1,0 +1,61 @@
+name: android
+
+# Build APK Android (chạy tay để tiết kiệm phút Actions).
+# APK là bản DEBUG (ký bằng debug keystore) → cài trực tiếp được, dùng để test nội bộ.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: apk (arm64, debug)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Cài NDK + platform
+        run: |
+          sdkmanager --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: android-arm64
+
+      - run: npm ci
+
+      - name: Tạo project Android
+        run: npx tauri android init --ci --skip-targets-install
+
+      - name: Build APK (debug, arm64)
+        run: npx tauri android build --apk --debug --target aarch64
+        env:
+          CI: "true"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coopnote-android-arm64-debug
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

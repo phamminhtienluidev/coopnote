@@ -86,6 +86,12 @@ export const ipc = {
     return invoke("vault_open", { path });
   },
 
+  /** Mobile: vault cố định trong app data dir. */
+  vaultOpenDefault(): Promise<VaultInfo> {
+    if (!isTauri()) return Promise.reject(new Error("Chỉ có trong app."));
+    return invoke("vault_open_default");
+  },
+
   vaultInfo(): Promise<VaultInfo> {
     if (!isTauri()) return Promise.reject(new Error("Chưa mở vault."));
     return invoke("vault_info");

@@ -190,6 +190,18 @@ pub fn vault_tree(state: State<'_, AppState>) -> Result<Vec<TreeNode>> {
     with_vault(&state, |v| v.tree())
 }
 
+/// Mở vault mặc định trong app data dir — dùng cho mobile (không có chọn thư mục).
+#[tauri::command]
+pub fn vault_open_default(app: AppHandle, state: State<'_, AppState>) -> Result<VaultInfo> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|err| AppError::Unsupported(format!("không lấy được app data dir: {err}")))?
+        .join("vault");
+    std::fs::create_dir_all(&dir)?;
+    vault_open(app, state, dir.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 pub fn vault_info(state: State<'_, AppState>) -> Result<VaultInfo> {
     with_vault(&state, |v| v.info())
