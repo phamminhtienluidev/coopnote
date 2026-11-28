@@ -162,9 +162,7 @@ fn collect_gaps<'a>(node: &'a AstNode<'a>, gaps: &mut std::collections::BTreeSet
         NodeValue::FootnoteDefinition(_) | NodeValue::FootnoteReference(_) => {
             gaps.insert("footnote");
         }
-        NodeValue::Heading(ref heading) if heading.level > 3 => {
-            gaps.insert("heading>3");
-        }
+        // Heading 1–6 đều sửa được trong editor.
         _ => {}
     }
 
@@ -297,7 +295,7 @@ mod tests {
         assert_eq!(editor_gaps(img), vec!["image".to_string()]);
 
         let h4 = "#### Quá sâu\n";
-        assert_eq!(editor_gaps(h4), vec!["heading>3".to_string()]);
+        assert!(editor_gaps(h4).is_empty(), "heading 1–6 đã hỗ trợ");
     }
 
     #[test]

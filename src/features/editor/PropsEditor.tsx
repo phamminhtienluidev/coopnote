@@ -10,6 +10,8 @@ interface Props {
   onOpenLink?: (target: string) => void;
   /** File không sửa được (ngoài dialect) → chỉ hiển thị. */
   readOnly?: boolean;
+  /** Chưa có prop nào → hiển thị gọn (không khung, không tiêu đề). */
+  bare?: boolean;
 }
 
 function splitTags(value: string): string[] {
@@ -39,6 +41,7 @@ export function PropsEditor({
   onRemove,
   onOpenLink,
   readOnly = false,
+  bare = false,
 }: Props) {
   const [editing, setEditing] = useState<{ key: string; draft: string } | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -75,8 +78,11 @@ export function PropsEditor({
   };
 
   return (
-    <section className="props-editor" aria-label="Thuộc tính ghi chú">
-      <div className="props-title">Thuộc tính</div>
+    <section
+      className={bare ? "props-editor props-editor--bare" : "props-editor"}
+      aria-label="Thuộc tính ghi chú"
+    >
+      {bare ? null : <div className="props-title">Thuộc tính</div>}
 
       {entries.map(([key, value]) => {
         const isLinks = key === "links";

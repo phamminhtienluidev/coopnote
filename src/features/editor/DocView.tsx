@@ -288,7 +288,7 @@ export function DocView({
   return (
     <div className="doc-shell">
     <article className="doc">
-      <header className="mb-6">
+      <header className="mb-3">
         <div className="mb-2 flex items-center gap-2 font-mono text-[10.5px]" style={{ color: "var(--muted-fg)" }}>
           <span className="truncate">{doc.path}</span>
           <span aria-hidden="true">·</span>
@@ -355,9 +355,10 @@ export function DocView({
         </div>
 
         {onSetProp || entries.length > 0 ? (
-          <div className="mt-4">
+          <div className={entries.length > 0 ? "mt-2" : "mt-1"}>
             <PropsEditor
               props={doc.props}
+              bare={entries.length === 0}
               readOnly={!onSetProp || !onRemoveProp}
               onSet={(key, value) => onSetProp?.(key, value)}
               onRemove={(key) => onRemoveProp?.(key)}

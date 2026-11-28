@@ -154,7 +154,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
       StarterKit.configure({
         // Đã tự cấu hình Link bên dưới
         link: false,
-        heading: { levels: [1, 2, 3] },
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
       }),
       Link.configure({ openOnClick: false, autolink: true }),
       Placeholder.configure({ placeholder: "Bắt đầu viết… gõ / để xem lệnh (sắp có)" }),

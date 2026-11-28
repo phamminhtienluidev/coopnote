@@ -339,7 +339,7 @@
   max-width: 980px;
   width: 100%;
   margin: 0 auto;
-  padding: 26px 28px 120px;
+  padding: 18px 28px 120px;
 }
 
 .doc h1 {
@@ -1822,4 +1822,40 @@ html[data-mobile="1"] .btn {
 
 html[data-mobile="1"] .row {
   height: 38px;
+}
+/* Heading 4–6 (note Obsidian dùng nhiều) */
+.doc h4 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: var(--space-5, 20px) 0 var(--space-2);
+}
+.doc h5 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted-fg);
+  margin: var(--space-4) 0 var(--space-2);
+}
+.doc h6 {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted-fg);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.md-preview h4 { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
+.md-preview h5 { font-size: 13.5px; font-weight: 600; color: var(--muted-fg); margin: 16px 0 6px; }
+.md-preview h6 { font-size: 12.5px; font-weight: 600; color: var(--muted-fg); margin: 16px 0 6px; }
+
+/* Khối Properties khi note chưa có prop nào: chỉ 1 dòng gọn */
+.props-editor--bare {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.props-editor--bare .prop-add {
+  margin-top: 0;
+  padding-left: 0;
+  font-size: 11.5px;
 }
