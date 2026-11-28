@@ -125,15 +125,30 @@ export function DocView({
     [doc],
   );
 
-  /** Bấm mục lục → cuộn tới heading tương ứng trong editor (khớp lần xuất hiện thứ n). */
+  /**
+   * Bấm mục lục → cuộn tới heading tương ứng.
+   *
+   * Note có thể đang ở 3 chế độ: Soạn (`.coopnote-editor`), Xem (`.md-preview`),
+   * Nguồn (textarea — không có heading để nhảy). Trước đây chỉ tìm trong editor
+   * nên note có bảng (mở ở Xem) bấm mục lục không có tác dụng.
+   */
   const jumpToHeading = (heading: Heading, occurrence: number) => {
-    const nodes = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        ".coopnote-editor h1, .coopnote-editor h2, .coopnote-editor h3, .coopnote-editor h4, .coopnote-editor h5, .coopnote-editor h6",
-      ),
-    ).filter(
-      (el) => el.tagName === `H${heading.level}` && (el.textContent ?? "").trim() === heading.text,
+    const scope =
+      document.querySelector<HTMLElement>(".coopnote-editor") ??
+      document.querySelector<HTMLElement>(".md-preview");
+    if (!scope) return;
+
+    const normalize = (text: string | null) =>
+      (text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+    const all = Array.from(scope.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6"));
+    let nodes = all.filter(
+      (el) => el.tagName === `H${heading.level}` && normalize(el.textContent) === normalize(heading.text),
     );
+    if (nodes.length === 0) {
+      nodes = all.filter((el) => normalize(el.textContent) === normalize(heading.text));
+    }
+
     const target = nodes[occurrence] ?? nodes[0];
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
