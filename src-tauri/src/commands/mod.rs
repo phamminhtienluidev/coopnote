@@ -136,10 +136,6 @@ pub fn vault_open(
             if let Some(state) = app_for_watch.try_state::<AppState>() {
                 if let Ok(vault_guard) = state.vault.lock() {
                     if let Some(vault) = vault_guard.as_ref() {
-                        if imported_files > 0 {
-                            created.push(format!("__files__:{imported_files}"));
-                        }
-
                         if let Ok(mut index_guard) = state.index.lock() {
                             if let Some(index) = index_guard.as_mut() {
                                 let _ = index.sync(vault);
@@ -265,6 +261,10 @@ pub fn vault_import_files(
 
         let doc = vault.import_note(&fallback, &raw)?;
         created.push(doc.path);
+    }
+
+    if imported_files > 0 {
+        created.push(format!("__files__:{imported_files}"));
     }
 
     if let Ok(mut index_guard) = state.index.lock() {
