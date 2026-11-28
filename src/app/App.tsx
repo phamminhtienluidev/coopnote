@@ -43,6 +43,9 @@ const SELF_WRITE_GRACE_MS = 1200;
 const AUTO_SYNC_FIRST_MS = 4_000;
 /** Đã bấm "Để sau" cho gợi ý gắn repo cá nhân. */
 const DEVICE_HINT_KEY = "coopnote:hide-device-hint";
+/** Cache trạng thái đăng nhập + note cuối, để F5 (reload webview) không mất ngữ cảnh. */
+const AUTH_CACHE_KEY = "coopnote:auth-cache";
+const LAST_NOTE_KEY = "coopnote:last-note";
 
 function collectNotes(nodes: TreeNode[]): TreeNode[] {
   return nodes.flatMap((n) => (n.kind === "note" ? [n] : collectNotes(n.children ?? [])));
@@ -91,7 +94,14 @@ export function App() {
   const autoCommit = useRef<number | undefined>(undefined);
   const searchTimer = useRef<number | undefined>(undefined);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [auth, setAuth] = useState<AuthState | null>(() => {
+    try {
+      const raw = localStorage.getItem(AUTH_CACHE_KEY);
+      return raw ? (JSON.parse(raw) as AuthState) : null;
+    } catch {
+      return null;
+    }
+  });
   const [teamsOpen, setTeamsOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -146,6 +156,15 @@ export function App() {
   docRef.current = doc;
 
   useEffect(() => {
+    if (!auth) return;
+    try {
+      localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(auth));
+    } catch {
+      /* localStorage đầy/khoá: bỏ qua */
+    }
+  }, [auth]);
+
+  useEffect(() => {
     if (isMobilePlatform()) document.documentElement.dataset.mobile = "1";
   }, []);
 
@@ -191,7 +210,10 @@ export function App() {
 
     const t = await ipc.vaultTree();
     setTree(t);
-    const first = collectNotes(t)[0]?.path ?? null;
+    const notesAll = collectNotes(t);
+    const last = localStorage.getItem(LAST_NOTE_KEY);
+    const remembered = last && notesAll.some((note) => note.path === last) ? last : null;
+    const first = remembered ?? notesAll[0]?.path ?? null;
     const firstTab: Tab = { id: `tab-${Date.now().toString(36)}-init`, path: first };
     writeTabs([firstTab]);
     writeActiveTab(firstTab.id);
@@ -849,6 +871,16 @@ export function App() {
   );
 
   /** Mở note trong tab: dùng tab đang trống, tab có sẵn, hoặc tạo tab mới. */
+  useEffect(() => {
+    if (activePath) {
+      try {
+        localStorage.setItem(LAST_NOTE_KEY, activePath);
+      } catch {
+        /* bỏ qua */
+      }
+    }
+  }, [activePath]);
+
   const openNote = useCallback(
     (path: string) => {
       const tabsNow = tabsRef.current;
