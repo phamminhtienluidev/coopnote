@@ -23,10 +23,10 @@ Workflow `.github/workflows/android.yml`, chạy tay:
 ```
 gh workflow run android.yml --ref main
 gh run watch
-gh run download <run-id> -n coopnote-android-arm64-debug -D build-android
+gh run download <run-id> -n coopnote-android-arm64-release -D build-android
 ```
 
-APK là bản **debug** (ký bằng debug keystore) nên cài trực tiếp được:
+APK là bản **release** ký bằng keystore nội bộ nên cài trực tiếp được:
 
 1. Bật "Cài từ nguồn không xác định" cho trình quản lý file / trình duyệt
 2. Chép APK sang máy, mở, cài
@@ -43,11 +43,22 @@ Quyết định: dùng lại lõi Git của desktop, không viết sync server m
 
 ## Nhập–xuất vault
 
-- **Nhập**: Sidebar → **Nhập file…** → chọn một/nhiều file → mỗi file thành một note
+- **Nhập file lẻ**: Sidebar → **Nhập file…** → chọn `.md`/`.txt` → mỗi file thành một note
   (tên lấy từ heading `# ...` đầu tiên, không có thì theo tên file)
-- **Xuất**: Sidebar → **Xuất vault…** → lưu một file `.md` gộp toàn bộ ghi chú
+- **Nhập .zip**: chọn file `.zip` → giải nén vào vault, **giữ thư mục + ảnh**
+- **Xuất**: Sidebar → **Xuất vault…** → lưu `.zip` (toàn bộ note + ảnh, bỏ `.git`/`.trash`)
 - Android: dialog trả `content://`; Rust đọc/ghi qua `tauri-plugin-fs` (AndroidFs),
   nên **không** cần quyền truy cập bộ nhớ ngoài
+
+## Điều hướng trên điện thoại
+
+Thanh dưới cùng: **Ghi chú** (mở/đóng drawer) · **Liên kết** · **Tìm** · **Menu**.
+Menu gồm: Team & lời mời, Đồng bộ, Nhập file/.zip, Xuất vault, Thùng rác, Cài đặt server, Đăng xuất.
+
+## Bản phát hành
+
+- APK build ở chế độ **release** (strip + LTO), ký bằng keystore tự sinh trong CI
+- Chỉ dùng để cài nội bộ; muốn lên Play Store phải ký bằng keystore của bạn
 
 ## Chưa có
 - iOS (cần Mac + Apple Developer để build lên máy thật; chỉ scaffold được code)

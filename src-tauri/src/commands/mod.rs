@@ -136,6 +136,10 @@ pub fn vault_open(
             if let Some(state) = app_for_watch.try_state::<AppState>() {
                 if let Ok(vault_guard) = state.vault.lock() {
                     if let Some(vault) = vault_guard.as_ref() {
+                        if imported_files > 0 {
+                            created.push(format!("__files__:{imported_files}"));
+                        }
+
                         if let Ok(mut index_guard) = state.index.lock() {
                             if let Some(index) = index_guard.as_mut() {
                                 let _ = index.sync(vault);
@@ -209,6 +213,7 @@ pub fn vault_import_files(
     let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
 
     let mut created: Vec<String> = Vec::new();
+    let mut imported_files = 0usize;
     for path in paths {
         let mut opts = tauri_plugin_fs::OpenOptions::new();
         opts.read(true);
@@ -216,6 +221,35 @@ pub fn vault_import_files(
             .fs()
             .open(std::path::PathBuf::from(&path), opts)
             .map_err(|err| AppError::Unsupported(format!("không mở được file đã chọn: {err}")))?;
+
+        // .zip → giải nén vào vault (giữ thư mục + ảnh).
+        if path.to_lowercase().ends_with(".zip") {
+            let mut archive = zip::ZipArchive::new(file)
+                .map_err(|err| AppError::Unsupported(format!("zip không đọc được: {err}")))?;
+            for index in 0..archive.len() {
+                let mut entry = archive
+                    .by_index(index)
+                    .map_err(|err| AppError::Unsupported(format!("zip entry lỗi: {err}")))?;
+                if entry.is_dir() {
+                    continue;
+                }
+                let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                    continue; // chặn ../ và đường dẫn tuyệt đối
+                };
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if rel.starts_with(".git/") || rel.starts_with(".trash/") {
+                    continue;
+                }
+                let dest = vault.root().join(&rel);
+                if let Some(dir) = dest.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                let mut out = std::fs::File::create(&dest)?;
+                std::io::copy(&mut entry, &mut out)?;
+                imported_files += 1;
+            }
+            continue;
+        }
 
         let mut raw = String::new();
         file.read_to_string(&mut raw).map_err(AppError::Io)?;
@@ -239,6 +273,67 @@ pub fn vault_import_files(
         }
     }
     Ok(created)
+}
+
+/// Xuất toàn bộ vault thành file .zip (giữ thư mục + ảnh), bỏ .git/.trash.
+#[tauri::command]
+pub fn vault_export_zip(app: AppHandle, state: State<'_, AppState>, dest: String) -> Result<usize> {
+    use zip::write::SimpleFileOptions;
+
+    let vault_guard = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Unsupported("vault state bị poison".into()))?;
+    let vault = vault_guard.as_ref().ok_or(AppError::NoVault)?;
+    let root = vault.root().to_path_buf();
+
+    let mut opts = tauri_plugin_fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    let file = app
+        .fs()
+        .open(std::path::PathBuf::from(&dest), opts)
+        .map_err(|err| AppError::Unsupported(format!("không ghi được file đích: {err}")))?;
+
+    let mut zip = zip::ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    let mut count = 0usize;
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue; // .git, .trash
+            }
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !file_type.is_file() {
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(&root) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            zip.start_file(rel, options)
+                .map_err(|err| AppError::Unsupported(format!("zip ghi lỗi: {err}")))?;
+            let mut src = std::fs::File::open(&path)?;
+            std::io::copy(&mut src, &mut zip)?;
+            count += 1;
+        }
+    }
+
+    zip.finish()
+        .map_err(|err| AppError::Unsupported(format!("zip đóng lỗi: {err}")))?;
+    Ok(count)
 }
 
 /// Xuất toàn bộ note thành **một file Markdown** tại đường dẫn người dùng chọn.

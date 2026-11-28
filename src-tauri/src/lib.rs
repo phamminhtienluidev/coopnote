@@ -45,6 +45,7 @@ pub fn run() {
             commands::vault_open_default,
             commands::vault_import_files,
             commands::vault_export_bundle,
+            commands::vault_export_zip,
             commands::vault_info,
             commands::vault_tree,
             commands::index_status,

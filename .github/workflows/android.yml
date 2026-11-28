@@ -59,13 +59,40 @@ jobs:
 
       # Không sửa manifest: ureq dùng socket native nên không bị chặn cleartext.
 
-      - name: Build APK (debug, arm64)
-        run: npx tauri android build --apk --debug --target aarch64
+      # Ký bằng keystore tự tạo (chỉ để cài nội bộ, KHÔNG phải key chợ Play).
+      - name: Tạo keystore + cấu hình ký release
+        run: |
+          APP_DIR=src-tauri/gen/android/app
+          keytool -genkeypair -v -keystore "$APP_DIR/coopnote-release.jks" \
+            -storepass coopnote -keypass coopnote -alias coopnote \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=coopnote, OU=dev, O=coopnote, L=HN, C=VN"
+          cat >> "$APP_DIR/build.gradle.kts" <<'EOF'
+
+          android {
+              signingConfigs {
+                  create("localRelease") {
+                      storeFile = file("coopnote-release.jks")
+                      storePassword = "coopnote"
+                      keyAlias = "coopnote"
+                      keyPassword = "coopnote"
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("localRelease")
+                  }
+              }
+          }
+          EOF
+
+      - name: Build APK (release, arm64)
+        run: npx tauri android build --apk --target aarch64
         env:
           CI: "true"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: coopnote-android-arm64-debug
+          name: coopnote-android-arm64-release
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error

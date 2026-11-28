@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, LayoutGrid, Moon, PanelLeft, Sun } from "lucide-react";
+import { FileText, LayoutGrid, Menu as MenuIcon, Moon, Network, PanelLeft, Search, Sun } from "lucide-react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { TopBar, type ViewKind } from "./TopBar";
 import { TabBar, type Tab } from "./TabBar";
@@ -109,6 +109,9 @@ export function App() {
   /** Đang chọn note để chèn [[liên kết]] vào note nào. */
   const [linkTarget, setLinkTarget] = useState<{ path: string; name: string } | null>(null);
   const [linkQuery, setLinkQuery] = useState("");
+
+  /** Menu dưới (mobile). */
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   /** Hộp thùng rác. */
   const [trashOpen, setTrashOpen] = useState(false);
@@ -648,12 +651,19 @@ export function App() {
       const created = await ipc.vaultImportFiles(paths);
       await refreshTree();
       setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
-      if (created[0]) {
-        ensureTab(created[0]);
-        setActivePath(created[0]);
+
+      const fileMarker = created.find((item) => item.startsWith("__files__:"));
+      const notes = created.filter((item) => !item.startsWith("__files__:"));
+      if (notes[0]) {
+        ensureTab(notes[0]);
+        setActivePath(notes[0]);
         setView("doc");
       }
-      notify(`Đã nhập ${created.length} ghi chú.`);
+      notify(
+        fileMarker
+          ? `Đã giải nén ${fileMarker.split(":")[1] ?? "?"} file vào vault.`
+          : `Đã nhập ${notes.length} ghi chú.`,
+      );
     } catch (err) {
       setSaveError(errInfo(err).message);
     }
@@ -664,10 +674,10 @@ export function App() {
     try {
       await flush();
       const stamp = new Date().toISOString().slice(0, 10);
-      const dest = await saveBundleFile(`coopnote-${stamp}.md`);
+      const dest = await saveBundleFile(`coopnote-${stamp}.zip`);
       if (!dest) return;
-      const count = await ipc.vaultExportBundle(dest);
-      notify(`Đã xuất ${count} ghi chú.`);
+      const count = await ipc.vaultExportZip(dest);
+      notify(`Đã xuất ${count} file (kèm ảnh) vào vault.zip.`);
     } catch (err) {
       setSaveError(errInfo(err).message);
     }
@@ -1417,6 +1427,31 @@ export function App() {
           )}
         </main>
 
+        <nav className="mobile-nav" aria-label="Điều hướng nhanh">
+          <button type="button" onClick={() => setSidebarOpen((v) => !v)}>
+            <FileText size={18} aria-hidden="true" />
+            <span>Ghi chú</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              setView("links");
+            }}
+          >
+            <Network size={18} aria-hidden="true" />
+            <span>Liên kết</span>
+          </button>
+          <button type="button" onClick={() => setPaletteOpen(true)}>
+            <Search size={18} aria-hidden="true" />
+            <span>Tìm</span>
+          </button>
+          <button type="button" onClick={() => setMobileMenuOpen(true)}>
+            <MenuIcon size={18} aria-hidden="true" />
+            <span>Menu</span>
+          </button>
+        </nav>
+
         <StatusBar
           status={sync}
           noteCount={notes.length}
@@ -1571,6 +1606,71 @@ export function App() {
                 Đóng
               </button>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {mobileMenuOpen ? (
+        <div
+          className="mobile-sheet-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="mobile-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mobile-sheet-handle" aria-hidden="true" />
+            {[
+              { label: "Team & lời mời", run: () => setTeamsOpen(true) },
+              { label: "Đồng bộ (Git)", run: () => setSyncOpen(true) },
+              { label: "Nhập file / .zip", run: () => void importFiles() },
+              { label: "Xuất vault (.zip)", run: () => void exportVault() },
+              { label: "Thùng rác", run: () => setTrashOpen(true) },
+              { label: "Cài đặt server", run: () => setSettingsOpen(true) },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className="mobile-sheet-item"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  item.run();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+            {auth?.signedIn ? (
+              <button
+                type="button"
+                className="mobile-sheet-item"
+                data-tone="danger"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void (async () => {
+                    try {
+                      setAuth(await ipc.authLogout());
+                    } catch (err) {
+                      setSaveError(errInfo(err).message);
+                    }
+                  })();
+                }}
+              >
+                Đăng xuất
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="mobile-sheet-item"
+              data-tone="muted"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              Đóng
+            </button>
           </div>
         </div>
       ) : null}

@@ -36,6 +36,7 @@ export async function pickMarkdownFiles(): Promise<string[]> {
 
 /** Chọn nơi lưu file xuất (mobile trả content URI). */
 export async function saveBundleFile(defaultName: string): Promise<string | null> {
+  // defaultName: "coopnote-YYYY-MM-DD.zip"
   if (!isTauri()) return null;
   const { save } = await import("@tauri-apps/plugin-dialog");
   const picked = await save({ defaultPath: defaultName, title: "Lưu bản xuất" });

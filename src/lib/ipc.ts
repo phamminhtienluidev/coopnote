@@ -106,6 +106,11 @@ export const ipc = {
     return isTauri() ? invoke("vault_import_files", { paths }) : Promise.resolve([]);
   },
 
+  /** Xuất vault thành .zip (giữ thư mục + ảnh). */
+  vaultExportZip(dest: string): Promise<number> {
+    return isTauri() ? invoke("vault_export_zip", { dest }) : Promise.resolve(0);
+  },
+
   /** Xuất toàn bộ vault thành một file Markdown tại `dest`. */
   vaultExportBundle(dest: string): Promise<number> {
     return isTauri() ? invoke("vault_export_bundle", { dest }) : Promise.resolve(0);
