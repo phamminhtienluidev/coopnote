@@ -125,14 +125,33 @@ Webhook cần: `installation`, `installation_repositories` (xử lý uninstall �
 
 ## Email xác nhận / đặt lại mật khẩu
 
+### Brevo — free, **không cần domain**
+
+1. `brevo.com` → đăng ký free (**300 mail/ngày**)
+2. **Senders → Add a sender** → nhập email của bạn → bấm link xác nhận trong hộp thư
+   (chỉ cần verify **một email**, không cần domain)
+3. **SMTP & API → API Keys** → tạo key `xkeysib-...`
+4. Chạy server:
+
+```powershell
+cd D:\coopnote\backend
+$env:BREVO_API_KEY = "xkeysib-..."
+$env:EMAIL_FROM     = "Coopnote <email-da-verify@gmail.com>"
+$env:ENVIRONMENT    = "production"
+npm start
+```
+
+Lưu ý: Brevo giới hạn 300 mail/ngày; sender phải là email đã verify trong Brevo.
+
 Thứ tự ưu tiên trong `src/lib/email.ts`:
 
 | # | Điều kiện | Hành vi |
 |---|---|---|
-| 1 | có `RESEND_API_KEY` | gửi thật qua **Resend** (kể cả khi dev) |
-| 2 | `ENVIRONMENT=production` + `EMAIL_WEBHOOK_URL` | POST JSON `{to, subject, text}` tới webhook |
-| 3 | còn lại (dev) | ghi vào bảng `dev_emails` — đọc bằng `npm run dev:code -- <email>` |
-| 4 | production mà thiếu cả hai | **ném lỗi** để không âm thầm mất email |
+| 1 | có `BREVO_API_KEY` | gửi thật qua **Brevo** (kể cả khi dev) |
+| 2 | có `RESEND_API_KEY` | gửi thật qua **Resend** (kể cả khi dev) |
+| 3 | `ENVIRONMENT=production` + `EMAIL_WEBHOOK_URL` | POST JSON `{to, subject, text}` tới webhook |
+| 4 | còn lại (dev) | ghi vào bảng `dev_emails` — đọc bằng `npm run dev:code -- <email>` |
+| 5 | production mà thiếu cả ba | **ném lỗi** để không âm thầm mất email |
 
 ### Cấu hình Resend
 

@@ -7,6 +7,8 @@ export interface Env {
   ENVIRONMENT?: string;
   ACCESS_TTL_SECONDS?: string;
   REFRESH_TTL_SECONDS?: string;
+  /** Brevo API key — free 300 mail/ngày, chỉ cần verify một email sender (không cần domain). */
+  BREVO_API_KEY?: string;
   /** Resend API key (https://resend.com) — có key là gửi thật, kể cả khi dev. */
   RESEND_API_KEY?: string;
   /** Địa chỉ gửi, ví dụ `coopnote <no-reply@tenban.com>`; mặc định onboarding@resend.dev. */

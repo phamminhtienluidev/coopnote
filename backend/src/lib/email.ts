@@ -3,6 +3,16 @@ import { newId } from "./ids";
 
 export type AuthMailKind = "verify" | "reset";
 
+/** `Tên <email>` → { name, email }; chỉ có email thì name rỗng. */
+function parseFrom(raw: string): { name?: string; email: string } {
+  const match = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(raw);
+  if (match) {
+    const name = (match[1] ?? "").trim();
+    return name ? { name, email: (match[2] ?? "").trim() } : { email: (match[2] ?? "").trim() };
+  }
+  return { email: raw.trim() };
+}
+
 const SUBJECTS: Record<AuthMailKind, string> = {
   verify: "Xác nhận email coopnote",
   reset: "Đặt lại mật khẩu coopnote",
@@ -23,7 +33,33 @@ function bodyFor(kind: AuthMailKind, token: string): string {
  * để test và dev đọc token.
  */
 async function deliver(env: Env, to: string, subject: string, text: string): Promise<void> {
-  // 0) Resend: có key là gửi thật (kể cả dev). Miễn phí 3.000 mail/tháng,
+  // 0a) Brevo: free 300 mail/ngày, chỉ cần verify MỘT địa chỉ email làm sender
+  //     (không bắt buộc domain) → phù hợp nhóm nhỏ.
+  if (env.BREVO_API_KEY) {
+    const sender = parseFrom(env.EMAIL_FROM ?? "coopnote <no-reply@example.com>");
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "api-key": env.BREVO_API_KEY,
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(
+        `Brevo thất bại: HTTP ${res.status} ${detail.slice(0, 300)}`,
+      );
+    }
+    return;
+  }
+
+  // 0b) Resend: có key là gửi thật (kể cả dev). Miễn phí 3.000 mail/tháng,
   //    nhưng muốn gửi tới địa chỉ khác chủ tài khoản phải verify domain.
   if (env.RESEND_API_KEY) {
     const res = await fetch("https://api.resend.com/emails", {

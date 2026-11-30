@@ -37,6 +37,42 @@ describe("gửi email xác nhận / đặt lại", () => {
     expect(body.text).toContain("ABC123");
   });
 
+  it("dùng Brevo khi có BREVO_API_KEY (không cần domain)", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ messageId: "m1" }), { status: 201 });
+    });
+
+    const env = {
+      ...createEnv(),
+      BREVO_API_KEY: "xkeysib-test",
+      EMAIL_FROM: "Coopnote <sender@gmail.com>",
+    } as Env;
+
+    await sendAuthMail(env, "verify", "sv@example.com", "XYZ789");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.brevo.com/v3/smtp/email");
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["api-key"]).toBe("xkeysib-test");
+    const body = JSON.parse(String(calls[0]?.init.body)) as {
+      sender: { name?: string; email: string };
+      to: Array<{ email: string }>;
+      subject: string;
+      textContent: string;
+    };
+    expect(body.sender).toEqual({ name: "Coopnote", email: "sender@gmail.com" });
+    expect(body.to).toEqual([{ email: "sv@example.com" }]);
+    expect(body.textContent).toContain("XYZ789");
+  });
+
+  it("Brevo trả lỗi thì ném lỗi kèm HTTP status", async () => {
+    vi.stubGlobal("fetch", async () => new Response("sender not verified", { status: 400 }));
+    const env = { ...createEnv(), BREVO_API_KEY: "xkeysib-test" } as Env;
+    await expect(sendAuthMail(env, "verify", "sv@example.com", "X")).rejects.toThrow(/400/);
+  });
+
   it("Resend trả lỗi thì ném lỗi kèm HTTP status", async () => {
     vi.stubGlobal(
       "fetch",
