@@ -184,6 +184,15 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("coopnote:theme", theme);
+
+    // Thanh tiêu đề Windows tô theo dark mode của hệ điều hành; đồng bộ với theme app
+    // để không còn dải đen trên đầu khi app đang ở giao diện sáng.
+    if (!isTauri()) return;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(theme))
+      .catch(() => {
+        /* thiếu quyền hoặc webview cũ: bỏ qua */
+      });
   }, [theme]);
 
   const refreshGit = useCallback(async () => {
