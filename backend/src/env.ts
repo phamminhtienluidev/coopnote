@@ -7,6 +7,10 @@ export interface Env {
   ENVIRONMENT?: string;
   ACCESS_TTL_SECONDS?: string;
   REFRESH_TTL_SECONDS?: string;
+  /** Resend API key (https://resend.com) — có key là gửi thật, kể cả khi dev. */
+  RESEND_API_KEY?: string;
+  /** Địa chỉ gửi, ví dụ `coopnote <no-reply@tenban.com>`; mặc định onboarding@resend.dev. */
+  EMAIL_FROM?: string;
   /** Webhook JSON {to, subject, text} — provider email chốt ở B5. */
   EMAIL_WEBHOOK_URL?: string;
   EMAIL_WEBHOOK_TOKEN?: string;

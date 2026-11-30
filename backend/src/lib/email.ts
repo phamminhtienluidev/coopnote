@@ -23,6 +23,31 @@ function bodyFor(kind: AuthMailKind, token: string): string {
  * để test và dev đọc token.
  */
 async function deliver(env: Env, to: string, subject: string, text: string): Promise<void> {
+  // 0) Resend: có key là gửi thật (kể cả dev). Miễn phí 3.000 mail/tháng,
+  //    nhưng muốn gửi tới địa chỉ khác chủ tài khoản phải verify domain.
+  if (env.RESEND_API_KEY) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${env.RESEND_API_KEY}`,
+      },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM ?? "coopnote <onboarding@resend.dev>",
+        to: [to],
+        subject,
+        text,
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(
+        `Resend thất bại: HTTP ${res.status} ${detail.slice(0, 300)}`,
+      );
+    }
+    return;
+  }
+
   if (env.ENVIRONMENT === "production") {
     if (!env.EMAIL_WEBHOOK_URL) {
       // Không nuốt lỗi: production mà không gửi được email thì verify/reset vô dụng.

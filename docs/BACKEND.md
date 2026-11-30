@@ -122,3 +122,30 @@ Webhook cần: `installation`, `installation_repositories` (xử lý uninstall �
 | B2 | Verify email có chặn dùng app không? (khuyến nghị: không chặn, chỉ chặn tạo team) | UX đăng ký |
 | B3 | Invite theo email bắt buộc đúng email, hay cho phép link mở cho bất kỳ ai? | Rò rỉ link |
 | B4 | Owner mất GitHub (revoke app) → team chuyển sang local-only hay chặn? | Xử lý lỗi |
+
+## Email xác nhận / đặt lại mật khẩu
+
+Thứ tự ưu tiên trong `src/lib/email.ts`:
+
+| # | Điều kiện | Hành vi |
+|---|---|---|
+| 1 | có `RESEND_API_KEY` | gửi thật qua **Resend** (kể cả khi dev) |
+| 2 | `ENVIRONMENT=production` + `EMAIL_WEBHOOK_URL` | POST JSON `{to, subject, text}` tới webhook |
+| 3 | còn lại (dev) | ghi vào bảng `dev_emails` — đọc bằng `npm run dev:code -- <email>` |
+| 4 | production mà thiếu cả hai | **ném lỗi** để không âm thầm mất email |
+
+### Cấu hình Resend
+
+```powershell
+cd D:\coopnote\backend
+$env:RESEND_API_KEY = "re_..."
+$env:EMAIL_FROM     = "coopnote <no-reply@tenmien-cua-ban>"
+$env:ENVIRONMENT    = "production"
+npm start
+```
+
+- Free tier: **3.000 mail/tháng, 100 mail/ngày**
+- **Phải verify domain** trong Resend (thêm DNS record) mới gửi được tới người khác.
+  Chưa có domain: chỉ gửi được tới **chính email chủ tài khoản Resend** (dùng
+  `onboarding@resend.dev`) — đủ để test.
+- `EMAIL_FROM` phải là địa chỉ thuộc domain đã verify.
