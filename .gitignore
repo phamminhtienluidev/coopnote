@@ -39,3 +39,6 @@ Thumbs.db
 # CLI scratch
 /.tmp/
 
+
+# Graphify artifacts (local)
+graphify-out/
