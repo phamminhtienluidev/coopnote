@@ -46,6 +46,8 @@ const DEVICE_HINT_KEY = "coopnote:hide-device-hint";
 /** Cache trạng thái đăng nhập + note cuối, để F5 (reload webview) không mất ngữ cảnh. */
 const AUTH_CACHE_KEY = "coopnote:auth-cache";
 const LAST_NOTE_KEY = "coopnote:last-note";
+/** Tab đang mở + tab được chọn, để mở lại app đúng trạng thái. */
+const TABS_KEY = "coopnote:tabs";
 
 function collectNotes(nodes: TreeNode[]): TreeNode[] {
   return nodes.flatMap((n) => (n.kind === "note" ? [n] : collectNotes(n.children ?? [])));
@@ -156,6 +158,17 @@ export function App() {
   docRef.current = doc;
 
   useEffect(() => {
+    try {
+      localStorage.setItem(
+        TABS_KEY,
+        JSON.stringify({ tabs, activeTabId, activePath }),
+      );
+    } catch {
+      /* bỏ qua */
+    }
+  }, [tabs, activeTabId, activePath]);
+
+  useEffect(() => {
     if (!auth) return;
     try {
       localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(auth));
@@ -211,13 +224,51 @@ export function App() {
     const t = await ipc.vaultTree();
     setTree(t);
     const notesAll = collectNotes(t);
-    const last = localStorage.getItem(LAST_NOTE_KEY);
-    const remembered = last && notesAll.some((note) => note.path === last) ? last : null;
-    const first = remembered ?? notesAll[0]?.path ?? null;
-    const firstTab: Tab = { id: `tab-${Date.now().toString(36)}-init`, path: first };
-    writeTabs([firstTab]);
-    writeActiveTab(firstTab.id);
-    setActivePath(first);
+    const existing = new Set(notesAll.map((note) => note.path));
+
+    // 1) Khôi phục đúng tab đang mở từ lần trước (bỏ tab trỏ tới file đã xoá).
+    let restored: { tabs: Tab[]; activeTabId: string; activePath: string | null } | null = null;
+    try {
+      const raw = localStorage.getItem(TABS_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          tabs?: Array<{ id?: string; path?: string | null }>;
+          activeTabId?: string | null;
+        };
+        const valid = (saved.tabs ?? [])
+          .filter((tab) => tab && typeof tab.id === "string")
+          .map((tab) => ({
+            id: tab.id as string,
+            path: typeof tab.path === "string" ? tab.path : null,
+          }))
+          .filter((tab) => tab.path === null || existing.has(tab.path));
+        const firstTab = valid[0];
+        if (firstTab) {
+          const activeId = valid.some((tab) => tab.id === saved.activeTabId)
+            ? (saved.activeTabId as string)
+            : firstTab.id;
+          const activeTab = valid.find((tab) => tab.id === activeId) ?? firstTab;
+          restored = { tabs: valid, activeTabId: activeId, activePath: activeTab.path ?? null };
+        }
+      }
+    } catch {
+      /* dữ liệu cũ hỏng: bỏ qua */
+    }
+
+    if (restored) {
+      writeTabs(restored.tabs);
+      writeActiveTab(restored.activeTabId);
+      setActivePath(restored.activePath);
+    } else {
+      // 2) Chưa có tab nào: mở note cuối, không có thì note đầu.
+      const last = localStorage.getItem(LAST_NOTE_KEY);
+      const remembered = last && existing.has(last) ? last : null;
+      const first = remembered ?? notesAll[0]?.path ?? null;
+      const firstTab: Tab = { id: `tab-${Date.now().toString(36)}-init`, path: first };
+      writeTabs([firstTab]);
+      writeActiveTab(firstTab.id);
+      setActivePath(first);
+    }
     setIndexNotes((await ipc.indexStatus().catch(() => null))?.notes ?? null);
     await refreshGit();
   }, [refreshGit]);
