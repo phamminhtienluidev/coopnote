@@ -327,6 +327,46 @@ export function sanitizeHtml(html: string): string {
   return template.innerHTML;
 }
 
+// Bảng: TipTap xuất <table> (có thể kèm <colgroup>, ô bọc <p>). gfm không nhận ra
+// heading row trong trường hợp đó nên giữ nguyên HTML — ghi đè để luôn ra bảng pipe.
+turndown.addRule("coopnoteTable", {
+  filter: (node) => node.nodeName === "TABLE",
+  replacement: (_content, node) => {
+    const table = node as HTMLTableElement;
+    const rows = Array.from(table.rows ?? []);
+    if (rows.length === 0) return "";
+
+    const cellText = (cell: HTMLTableCellElement) =>
+      turndown
+        .turndown(cell.innerHTML)
+        .replace(/\s*\n+\s*/g, " ")
+        .trim()
+        .replace(/\|/g, "\\|");
+
+    const lines = rows.map((row) => {
+      const cells = Array.from(row.cells).map(cellText);
+      return `| ${cells.join(" | ")} |`;
+    });
+    const cols = Math.max(...rows.map((row) => row.cells.length));
+    const separator = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
+    lines.splice(1, 0, separator);
+    return `\n\n${lines.join("\n")}\n\n`;
+  },
+});
+
+// Heading: turndown escape `0.` thành `0\.`; bỏ escape và giữ đúng cấp 1–6.
+turndown.addRule("coopnoteHeading", {
+  filter: ["h1", "h2", "h3", "h4", "h5", "h6"],
+  replacement: (content, node) => {
+    const level = Number(node.nodeName.slice(1));
+    const text = content
+      .replace(/\\([.\-+*_`#>])/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    return `\n\n${"#".repeat(level)} ${text}\n\n`;
+  },
+});
+
 // Ô bảng: TipTap bọc nội dung trong <p> nên content có xuống dòng — gộp lại
 // và thoát dấu | để bảng không vỡ khi lưu.
 turndown.addRule("coopnoteTableCell", {
