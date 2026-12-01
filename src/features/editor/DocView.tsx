@@ -297,10 +297,9 @@ export function DocView({
           <SaveBadge state={saveState} />
         </div>
 
-        <div className="flex items-start justify-between gap-4">
-          <h1>{doc.title}</h1>
+        <div className="flex items-start justify-end gap-4">
           <div
-            className="mt-1 flex shrink-0 items-center rounded-[6px] border p-0.5"
+            className="flex shrink-0 items-center rounded-[6px] border p-0.5"
             style={{ borderColor: "var(--border)", background: "var(--card)" }}
             role="group"
             aria-label="Chế độ hiển thị"

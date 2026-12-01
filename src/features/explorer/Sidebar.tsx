@@ -222,13 +222,6 @@ export function Sidebar({
   return (
     <aside className="sidebar" aria-label="Danh sách ghi chú">
       <div className="flex items-center gap-2 px-3 h-12 border-b shrink-0">
-        <div
-          aria-hidden="true"
-          className="grid size-6 place-items-center rounded-[5px] font-mono text-[11px] font-medium"
-          style={{ background: "var(--accent)", color: "var(--on-accent)" }}
-        >
-          c
-        </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium leading-tight">{vaultName}</div>
           <div className="truncate font-mono text-[10px] leading-tight" style={{ color: "var(--muted-fg)" }}>
