@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Download, FileText, Folder, FolderOpen, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { TagCount, TreeNode } from "@/lib/types";
 import clsx from "clsx";
@@ -59,7 +59,10 @@ export function Sidebar({
   tags,
   onOpenTag,
 }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  /** Id các nhánh đang MỞ. Mặc định rỗng = mọi note/folder đều thu gọn. */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  /** Chỉ tự mở nhánh khi người dùng điều hướng (không mở lúc khởi động). */
+  const lastActive = useRef<string | null>(null);
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
@@ -85,7 +88,7 @@ export function Sidebar({
   const total = useMemo(() => countNotes(tree), [tree]);
 
   const toggle = (id: string) => {
-    setCollapsed((prev) => {
+    setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -93,11 +96,44 @@ export function Sidebar({
     });
   };
 
+  /** Mở mọi nhánh cha của note đang mở (khi mở từ palette/link, không phải lúc khởi động). */
+  useEffect(() => {
+    if (!activePath) return;
+    const previous = lastActive.current;
+    lastActive.current = activePath;
+    if (previous === null || previous === activePath) return;
+
+    const trail: string[] = [];
+    const walk = (nodes: TreeNode[]): string[] | null => {
+      for (const node of nodes) {
+        if (node.path === activePath) return [...trail];
+        trail.push(node.id);
+        const found = walk(node.children ?? []);
+        trail.pop();
+        if (found) return found;
+      }
+      return null;
+    };
+    const ids = walk(tree);
+    if (!ids || ids.length === 0) return;
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [activePath, tree]);
+
   const renderNodes = (nodes: TreeNode[], depth: number) => (
     <div className={depth === 0 ? "tree-level" : "tree-children"}>
       {nodes.map((node) => {
       if (node.kind === "folder") {
-        const isCollapsed = collapsed.has(node.id);
+        const isCollapsed = !expanded.has(node.id);
         return (
           <div key={node.id}>
             <button
@@ -128,7 +164,7 @@ export function Sidebar({
       const active = node.path === activePath;
       const kids = node.children ?? [];
       const hasKids = kids.length > 0;
-      const expanded = !collapsed.has(node.id);
+      const isOpen = expanded.has(node.id);
       return (
         <div key={node.id}>
           <div
@@ -151,7 +187,7 @@ export function Sidebar({
                 className="btn"
                 data-size="icon"
                 style={{ width: 16, height: 18, padding: 0 }}
-                aria-label={expanded ? "Thu gọn note con" : "Mở note con"}
+                aria-label={isOpen ? "Thu gọn note con" : "Mở note con"}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggle(node.id);
@@ -160,7 +196,7 @@ export function Sidebar({
                 <ChevronRight
                   size={12}
                   aria-hidden="true"
-                  className={clsx("transition-transform", expanded && "rotate-90")}
+                  className={clsx("transition-transform", isOpen && "rotate-90")}
                 />
               </button>
             ) : (
@@ -176,7 +212,7 @@ export function Sidebar({
               <span className="truncate">{node.name}</span>
             </button>
           </div>
-          {hasKids && expanded ? renderNodes(kids, depth + 1) : null}
+          {hasKids && isOpen ? renderNodes(kids, depth + 1) : null}
         </div>
       );
       })}
